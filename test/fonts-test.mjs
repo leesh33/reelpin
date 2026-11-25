@@ -95,11 +95,16 @@ check('app.json: NSCameraUsageDescription (카메라 · 한국어)',
   String(plist.NSCameraUsageDescription || '').indexOf('카메라') >= 0);
 check('app.json: NSPhotoLibraryAddUsageDescription (사진 저장 · 한국어)',
   String(plist.NSPhotoLibraryAddUsageDescription || '').indexOf('사진') >= 0);
-check('app.json: 기존 위치 권한 두 개는 그대로',
+check('app.json: 위치 권한은 사용 중일 때만(WhenInUse) · Always 키 없음',
   String(plist.NSLocationWhenInUseUsageDescription || '').indexOf('위치') >= 0 &&
-    String(plist.NSLocationAlwaysAndWhenInUseUsageDescription || '').indexOf('위치') >= 0);
-check('app.json: 버전 2.40.0 · 빌드 번호 올림(22) · Android versionCode 18',
-  app.version === '2.40.0' && String(app.ios.buildNumber) === '22' && app.android.versionCode === 18,
+    !plist.NSLocationAlwaysAndWhenInUseUsageDescription && !plist.NSLocationAlwaysUsageDescription);
+check('app.json: 마이크 권한 없음 (5.1.1 반려 사유 · expo-image-picker microphonePermission:false)',
+  !plist.NSMicrophoneUsageDescription && plugins.indexOf('"microphonePermission":false') >= 0);
+check('app.json: 권한 문구에 Expo 기본 영문 플레이스홀더(Allow …) 없음',
+  Object.keys(plist).every((k) => String(plist[k]).indexOf('Allow ') < 0),
+  Object.keys(plist).filter((k) => String(plist[k]).indexOf('Allow ') >= 0).join(','));
+check('app.json: 버전 2.40.0 · 빌드 번호 올림(23) · Android versionCode 18',
+  app.version === '2.40.0' && String(app.ios.buildNumber) === '23' && app.android.versionCode === 18,
   app.version + ' / ' + app.ios.buildNumber + ' / ' + app.android.versionCode);
 
 // ── 4. 로더 · AppText ───────────────────────────────────────
