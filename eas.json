@@ -18,6 +18,9 @@
       "credentialsSource": "local",
       "ios": {
         "image": "macos-sequoia-15.6-xcode-26.0"
+      },
+      "android": {
+        "credentialsSource": "remote"
       }
     }
   },
