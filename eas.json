@@ -22,6 +22,19 @@
       "android": {
         "credentialsSource": "remote"
       }
+    },
+    "playstore": {
+      "distribution": "store",
+      "autoIncrement": false,
+      "credentialsSource": "local",
+      "ios": {
+        "image": "macos-sequoia-15.6-xcode-26.0"
+      },
+      "android": {
+        "credentialsSource": "remote",
+        "gradleCommand": ":app:bundleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a"
+      },
+      "environment": "production"
     }
   },
   "submit": {
