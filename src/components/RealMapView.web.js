@@ -589,6 +589,8 @@ function NaverMap({
   onLongPress,
   droppedPoint,
   focusAnchorY = 0.5,
+  // v2.45 — 클러스터 배지를 눌렀는데 줌으로 풀 수 없을 때(같은 자리에 겹친 핀) 그 핀들을 넘깁니다
+  onClusterPress,
 }) {
   const hostRef = useRef(null);
   const mapRef = useRef(null);
@@ -606,8 +608,11 @@ function NaverMap({
   const [ready, setReady] = useState(false);
   // v2.5 — 클러스터 배지 마커 (key = 무리 id 목록) 과 지금의 무리 상태
   const clusterMarkersRef = useRef(new Map());
+  // v2.45 — 배지 클릭은 **지금의 무리**를 봅니다 (마커를 만들 때의 옛 무리를 붙잡지 않게)
+  const clusterGroupsRef = useRef(new Map());
   const clusterSigRef = useRef('');
   const [clusters, setClusters] = useState([]);
+  const onClusterPressRef = useRef(onClusterPress);
 
   useEffect(() => {
     onSelectRef.current = onSelect;
@@ -624,6 +629,9 @@ function NaverMap({
   useEffect(() => {
     onLongPressRef.current = onLongPress;
   }, [onLongPress]);
+  useEffect(() => {
+    onClusterPressRef.current = onClusterPress;
+  }, [onClusterPress]);
 
   /**
    * v2.5 — 이 순간의 화면 픽셀 좌표로 핀을 투영합니다.
@@ -653,36 +661,81 @@ function NaverMap({
     const signature = clusterSignature(groups);
     if (signature === clusterSigRef.current) return;
     clusterSigRef.current = signature;
+    const latest = new Map();
+    groups.forEach((group) => latest.set(group.key, group));
+    clusterGroupsRef.current = latest;
     setClusters(groups);
   }, [ready, pins, selectedId, categories, projectPoint]);
 
-  /** 클러스터 배지를 누르면 — 그 무리의 핀들이 화면에서 벌어지게 확대(fitBounds) */
+  /**
+   * 클러스터 배지를 누르면 — 그 무리의 핀들이 화면에서 벌어지게 확대합니다.
+   *
+   * v2.45 — 세 가지를 지킵니다.
+   *   ① 배지를 만들어 둔 **옛 무리**가 아니라 지금의 무리를 봅니다 (필터를 바꾼 뒤 옛 좌표로 날아가지 않게)
+   *   ② 무리에 지금 화면에 없는 핀이 섞여 있으면 무시하고 다시 그립니다 (남아 있던 배지 방어)
+   *   ③ 줌으로 **풀 수 없는** 무리(같은 자리에 찍힌 핀)는 확대해 봐야 그대로입니다
+   *      → 확대 대신 그 핀 목록을 엽니다 (`onClusterPress`)
+   */
   const expandCluster = useCallback((group) => {
     const map = mapRef.current;
     const nv = nvRef.current;
     if (!map || !nv || !group) return;
+    const currentIds = new Set((Array.isArray(pins) ? pins : []).map((pin) => (pin && pin.id != null ? String(pin.id) : '')));
     const members = (group.members || []).filter(
-      (member) => Number.isFinite(Number(member.lat)) && Number.isFinite(Number(member.lng))
+      (member) =>
+        member &&
+        Number.isFinite(Number(member.lat)) &&
+        Number.isFinite(Number(member.lng)) &&
+        currentIds.has(String(member.id))
     );
-    if (!members.length) return;
-    const span = clusterSpanPx(group);
+    if (members.length < 2) {
+      // 지금 핀과 맞지 않는 옛 배지 — 남겨 두지 않고 다시 계산합니다
+      clusterSigRef.current = '';
+      recomputeClusters();
+      return;
+    }
+    // 화면 픽셀은 지금 투영으로 다시 잽니다 (배지를 만들 때의 옛 좌표가 아니라)
+    const fresh = members.map((member) => {
+      const projected = projectPoint(Number(member.lat), Number(member.lng));
+      return projected ? { ...member, x: projected.x, y: projected.y } : member;
+    });
+    const span = clusterSpanPx({ ...group, members: fresh });
     const spread = Math.max(span.w, span.h);
+    const maxZoom = (() => {
+      try {
+        return map.getMaxZoom();
+      } catch (e) {
+        return 19;
+      }
+    })();
+    const zoom = Number(map.getZoom()) || 14;
+    // v2.45 — 최대 줌에서도 기준 거리(22px) 안이면 **어떻게 확대해도 풀리지 않는** 무리입니다.
+    //   그때는 확대 대신 목록에서 고르게 합니다 (눌러도 화면이 그대로이던 문제).
+    const cannotSplit = spread * Math.pow(2, maxZoom - zoom) < CLUSTER_THRESHOLD_PX;
     try {
-      if (members.length > 1 && spread >= 2) {
-        // 무리 전체가 보이도록 범위를 맞춥니다 (= 46px 안에 있던 핀이 화면에서 크게 벌어짐)
+      if (cannotSplit) {
+        if (typeof onClusterPressRef.current === 'function') onClusterPressRef.current(members.map((member) => member.id));
+        return;
+      }
+      if (spread >= 2 && zoom < maxZoom) {
+        // 무리 전체가 보이도록 범위를 맞춥니다 (= 22px 안에 있던 핀이 화면에서 크게 벌어짐)
         const bounds = new nv.LatLngBounds();
         members.forEach((member) => bounds.extend(new nv.LatLng(Number(member.lat), Number(member.lng))));
-        map.fitBounds(bounds, { top: 110, right: 64, bottom: 180, left: 64, maxZoom: 19 });
-      } else {
+        map.fitBounds(bounds, { top: 110, right: 64, bottom: 180, left: 64, maxZoom });
+        return;
+      }
+      if (zoom < maxZoom) {
         // 실제로 거의 같은 자리에 찍힌 핀 — 한 단계씩 더 깊이 들어갑니다
-        const zoom = Math.min((map.getZoom() || 14) + 2, map.getMaxZoom());
-        map.morph(new nv.LatLng(Number(group.lat), Number(group.lng)), zoom, {
+        map.morph(new nv.LatLng(Number(group.lat), Number(group.lng)), Math.min(zoom + 2, maxZoom), {
           duration: 500,
           easing: 'easeOutCubic',
         });
+        return;
       }
+      // 최대 줌에서도 겹쳐 있는 핀 — 확대로는 풀리지 않으므로 목록에서 고르게 합니다
+      if (typeof onClusterPressRef.current === 'function') onClusterPressRef.current(members.map((member) => member.id));
     } catch (e) {}
-  }, []);
+  }, [pins, recomputeClusters, projectPoint]);
 
   // 1) 지도 초기화 — 여기서만 네이버 지도/DOM 을 건드립니다.
   useEffect(() => {
@@ -934,11 +987,12 @@ function NaverMap({
           zIndex: 300,
           clickable: true,
         });
-        const captured = group;
+        const key = group.key;
         nv.Event.addListener(marker, 'click', (event) => {
           // 배지 클릭이 지도 클릭으로 번지지 않게
           if (event && typeof event.stop === 'function') event.stop();
-          expandCluster(captured);
+          // v2.45 — 지금의 무리를 찾아 씁니다 (만들 때의 옛 무리가 아니라)
+          expandCluster(clusterGroupsRef.current.get(key) || group);
         });
         clusterMarkersRef.current.set(group.key, marker);
       } else {
@@ -1264,6 +1318,8 @@ function LeafletMap({
   onLongPress,
   droppedPoint,
   focusAnchorY = 0.5,
+  // v2.45 — 줌으로 풀 수 없는 클러스터(같은 자리 핀)는 목록으로
+  onClusterPress,
 }) {
   const hostRef = useRef(null);
   const mapRef = useRef(null);
@@ -1278,11 +1334,14 @@ function LeafletMap({
   const [ready, setReady] = useState(false);
   // v2.5 — 네이버 지도와 **같은 클러스터 규칙** (utils/cluster.js)
   const clusterMarkersRef = useRef(new Map());
+  // v2.45 — 배지 클릭은 지금의 무리를 봅니다 (만들 때의 옛 무리가 아니라)
+  const clusterGroupsRef = useRef(new Map());
   const clusterSigRef = useRef('');
   const [clusters, setClusters] = useState([]);
   // v2.33.0 — 꾹 누른 자리 표시 마커 + 콜백
   const droppedRef = useRef(null);
   const onLongPressRef = useRef(onLongPress);
+  const onClusterPressRef = useRef(onClusterPress);
 
   useEffect(() => {
     onSelectRef.current = onSelect;
@@ -1299,6 +1358,9 @@ function LeafletMap({
   useEffect(() => {
     onLongPressRef.current = onLongPress;
   }, [onLongPress]);
+  useEffect(() => {
+    onClusterPressRef.current = onClusterPress;
+  }, [onClusterPress]);
 
   /** 이 순간의 **컨테이너 픽셀 좌표** — Leaflet 의 latLngToContainerPoint */
   const projectPoint = useCallback((lat, lng) => {
@@ -1315,30 +1377,60 @@ function LeafletMap({
     const signature = clusterSignature(groups);
     if (signature === clusterSigRef.current) return;
     clusterSigRef.current = signature;
+    const latest = new Map();
+    groups.forEach((group) => latest.set(group.key, group));
+    clusterGroupsRef.current = latest;
     setClusters(groups);
   }, [ready, pins, selectedId, categories, projectPoint]);
 
-  /** 클러스터 배지를 누르면 그 무리의 핀들이 화면에서 벌어지게 확대 */
+  /**
+   * 클러스터 배지를 누르면 그 무리의 핀들이 화면에서 벌어지게 확대 (v2.45 — 네이버와 같은 규칙)
+   *   · 옛 무리가 아니라 지금의 무리를 보고, 지금 핀에 없는 무리는 버립니다
+   *   · 최대 줌에서도 겹쳐 있으면 확대 대신 그 핀 목록을 엽니다 (`onClusterPress`)
+   */
   const expandCluster = useCallback((group) => {
     const map = mapRef.current;
     const L = leafletRef.current;
     if (!map || !L || !group) return;
+    const currentIds = new Set((Array.isArray(pins) ? pins : []).map((pin) => (pin && pin.id != null ? String(pin.id) : '')));
     const members = (group.members || []).filter(
-      (member) => Number.isFinite(Number(member.lat)) && Number.isFinite(Number(member.lng))
+      (member) =>
+        member &&
+        Number.isFinite(Number(member.lat)) &&
+        Number.isFinite(Number(member.lng)) &&
+        currentIds.has(String(member.id))
     );
-    if (!members.length) return;
-    const span = clusterSpanPx(group);
+    if (members.length < 2) {
+      clusterSigRef.current = '';
+      recomputeClusters();
+      return;
+    }
+    const fresh = members.map((member) => {
+      const projected = projectPoint(Number(member.lat), Number(member.lng));
+      return projected ? { ...member, x: projected.x, y: projected.y } : member;
+    });
+    const span = clusterSpanPx({ ...group, members: fresh });
     const spread = Math.max(span.w, span.h);
+    const zoom = Number(map.getZoom()) || 14;
+    const maxZoom = 19;
+    const cannotSplit = spread * Math.pow(2, maxZoom - zoom) < CLUSTER_THRESHOLD_PX;
     try {
-      if (members.length > 1 && spread >= 2) {
-        const bounds = L.latLngBounds(members.map((member) => [Number(member.lat), Number(member.lng)]));
-        map.flyToBounds(bounds, { padding: [64, 64], maxZoom: 19, duration: 0.6 });
-      } else {
-        const zoom = Math.min((map.getZoom() || 14) + 2, 19);
-        map.flyTo([Number(group.lat), Number(group.lng)], zoom, { duration: 0.6 });
+      if (cannotSplit) {
+        if (typeof onClusterPressRef.current === 'function') onClusterPressRef.current(members.map((member) => member.id));
+        return;
       }
+      if (spread >= 2 && zoom < maxZoom) {
+        const bounds = L.latLngBounds(members.map((member) => [Number(member.lat), Number(member.lng)]));
+        map.flyToBounds(bounds, { padding: [64, 64], maxZoom, duration: 0.6 });
+        return;
+      }
+      if (zoom < maxZoom) {
+        map.flyTo([Number(group.lat), Number(group.lng)], Math.min(zoom + 2, maxZoom), { duration: 0.6 });
+        return;
+      }
+      if (typeof onClusterPressRef.current === 'function') onClusterPressRef.current(members.map((member) => member.id));
     } catch (e) {}
-  }, []);
+  }, [pins, recomputeClusters, projectPoint]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1581,10 +1673,10 @@ function LeafletMap({
           keyboard: false,
           zIndexOffset: 1200,
         }).addTo(map);
-        const captured = group;
+        const key = group.key;
         marker.on('click', (event) => {
           if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
-          expandCluster(captured);
+          expandCluster(clusterGroupsRef.current.get(key) || group);
         });
         clusterMarkersRef.current.set(group.key, marker);
       } else {
@@ -1757,6 +1849,8 @@ export default function RealMapView({
   onLongPress = null,
   droppedPoint = null,
   focusAnchorY = 0.5,
+  // v2.45 — 클러스터 배지를 눌렀을 때 줌으로 풀 수 없는 무리(같은 자리 핀)의 핀 id 들을 넘깁니다
+  onClusterPress = null,
   // v2.42 — 앱이 화면 끝(홈 인디케이터)까지 그리므로 확대/축소·안내도 이만큼 올립니다(웹은 보통 0).
   bottomLift = 0,
 }) {
@@ -1814,6 +1908,7 @@ export default function RealMapView({
     onLongPress,
     droppedPoint,
     focusAnchorY,
+    onClusterPress,
   };
 
   const summary = useMemo(() => {

@@ -58,9 +58,13 @@ check('페이지: 고정 폭 상수가 스크립트에 주입된다',
 const inline = html.match(/<script>([\s\S]*?)<\/script>/);
 check('페이지: 인라인 스크립트를 찾았다', !!inline);
 
-function bootEmbed() {
+function bootEmbed(options = {}) {
   const posted = [];
   const icons = [];
+  // v2.45 — 배지·마커 상태와 클릭 핸들러, 지도 호출을 그대로 볼 수 있게 모읍니다
+  const markers = [];
+  const handlers = [];
+  const mapCalls = { fitBounds: 0, morph: 0 };
   const hostEl = {
     clientWidth: 390,
     clientHeight: 700,
@@ -93,31 +97,34 @@ function bootEmbed() {
   class Marker {
     constructor(opts) {
       this.opts = opts;
+      this._map = opts.map || null;
+      markers.push(this);
       icons.push(opts.icon);
     }
     setPosition() {}
     setIcon(icon) { this.opts.icon = icon; icons.push(icon); }
-    setTitle() {}
-    setZIndex() {}
-    setMap() {}
-    getMap() { return this.opts.map; }
+    setTitle(t) { this.opts.title = t; }
+    setZIndex(z) { this.opts.zIndex = z; }
+    setMap(m) { this._map = m == null ? null : m; }
+    getMap() { return this._map; }
   }
   class Map {
     getProjection() {
+      const project = typeof options.project === 'function' ? options.project : () => ({ x: 120, y: 240 });
       return {
-        fromCoordToOffset: () => ({ x: 120, y: 240 }),
+        fromCoordToOffset: (latlng) => project(latlng.lat(), latlng.lng()),
         fromOffsetToCoord: () => new LatLng(37.58, 126.71),
         fromCoordToPoint: () => ({ x: 1, y: 1 }),
         fromPointToCoord: () => new LatLng(37.58, 126.71),
       };
     }
-    getZoom() { return 14; }
+    getZoom() { return options.zoom != null ? options.zoom : 14; }
     getMaxZoom() { return 19; }
     getMinZoom() { return 3; }
     setSize() {}
     setZoom() {}
-    morph() {}
-    fitBounds() {}
+    morph() { mapCalls.morph += 1; }
+    fitBounds() { mapCalls.fitBounds += 1; }
     getCenter() { return new LatLng(37.58, 126.71); }
     getSize() { return new Size(390, 700); }
   }
@@ -129,7 +136,12 @@ function bootEmbed() {
     Circle,
     Marker,
     Map,
-    Event: { addListener: () => ({}) },
+    Event: {
+      addListener: (target, type, fn) => {
+        handlers.push({ target, type, fn });
+        return {};
+      },
+    },
   };
   const sandbox = {
     document: {
@@ -150,7 +162,7 @@ function bootEmbed() {
   };
   vm.createContext(sandbox);
   vm.runInContext(inline[1], sandbox, { filename: 'map-embed.js' });
-  return { win: sandbox.window, posted, icons };
+  return { win: sandbox.window, posted, icons, markers, handlers, mapCalls };
 }
 
 const embed = bootEmbed();
@@ -196,6 +208,74 @@ check('꾹 누른 자리 핀: 고정 폭 박스 + 가운데 anchor(11)',
     dropped.anchor.x === EMBED_DROP_BOX_WIDTH / 2 && dropped.anchor.y === 11,
   JSON.stringify(dropped && dropped.anchor));
 
+// ── 2-b. v2.45 — 분류 필터를 바꾼 뒤 남아 있던 클러스터 배지 · 배지 탭 ──
+//   상훈 님(2026-12-01): "카페를 누르면 카페만 나와야 하는데 2로 동그랗게 표시되는 게 있고 눌리지가 않네"
+//   → 원인: 핀이 바뀌어도 배지 지문을 '' 로 비웠는데, 새 화면에 클러스터가 하나도 없으면
+//     '' === '' 이라 **옜 배지를 지우지 않았습니다.** 그 배지는 옜 무리를 들고 있어 눌러도 엉뚱했습니다.
+const project100k = (lat, lng) => ({ x: (lng - 126) * 100000, y: (37.5 - lat) * 100000 });
+const CAFE_A = { id: 'cafe-a', name: '카페 A', lat: 37.5, lng: 126.0, color: '#D97706' };
+const CAFE_B = { id: 'cafe-b', name: '카페 B', lat: 37.50005, lng: 126.0, color: '#D97706' }; // 5px
+const FOOD_1 = { id: 'food-1', name: '맛집 1', lat: 37.52, lng: 126.02, color: '#0D9488' };
+const isBadge = (marker) => marker && marker._map && marker.opts && marker.opts.zIndex === 300;
+
+const filterCase = bootEmbed({ project: project100k });
+filterCase.win.__reelpinReceive({ type: 'state', pins: [CAFE_A, CAFE_B, FOOD_1], selectedId: null });
+const badgesBefore = filterCase.markers.filter(isBadge);
+check('v2.45 필터: 전체 보기에서 겹친 카페 2곳 = 배지 1개', badgesBefore.length === 1, String(badgesBefore.length));
+const staleBadge = badgesBefore[0];
+filterCase.win.__reelpinReceive({ type: 'state', pins: [FOOD_1], selectedId: null });
+check('v2.45 필터: 맛집만 남기면 카페 배지가 사라진다 (옛 배지 잔류 금지)',
+  filterCase.markers.filter(isBadge).length === 0, String(filterCase.markers.filter(isBadge).length));
+check('v2.45 필터: 사라진 배지는 지도에서 내려간다', staleBadge && staleBadge._map == null);
+
+const coLocated = bootEmbed({ project: project100k, zoom: 19 });
+coLocated.win.__reelpinReceive({ type: 'state', pins: [CAFE_A, CAFE_B], selectedId: null });
+const coBadge = coLocated.markers.filter(isBadge)[0];
+const coClick = coLocated.handlers.find((h) => h.target === coBadge && h.type === 'click');
+check('v2.45 탭: 최대 줌에서도 겹친 핀은 목록 요청(cluster 메시지)', (() => {
+  if (!coClick) return false;
+  coLocated.posted.length = 0;
+  coClick.fn({ stop() {} });
+  const sent = coLocated.posted.map((raw) => JSON.parse(raw)).find((m) => m && m.type === 'cluster');
+  return Boolean(sent) && sent.ids.length === 2;
+})(), JSON.stringify(coLocated.posted));
+
+const spreadCase = bootEmbed({ project: project100k, zoom: 12 });
+spreadCase.win.__reelpinReceive({ type: 'state', pins: [CAFE_A, CAFE_B], selectedId: null });
+const spreadBadge = spreadCase.markers.filter(isBadge)[0];
+const spreadClick = spreadCase.handlers.find((h) => h.target === spreadBadge && h.type === 'click');
+check('v2.45 탭: 줌으로 풀 수 있으면 확대(fitBounds)로 벌린다', (() => {
+  if (!spreadClick) return false;
+  spreadCase.posted.length = 0;
+  spreadClick.fn({ stop() {} });
+  const askedList = spreadCase.posted.some((raw) => raw.indexOf('cluster') > 0);
+  return spreadCase.mapCalls.fitBounds === 1 && askedList === false;
+})(), 'fitBounds=' + spreadCase.mapCalls.fitBounds);
+
+const nearlyCase = bootEmbed({ project: project100k, zoom: 18 });
+nearlyCase.win.__reelpinReceive({ type: 'state', pins: [CAFE_A, CAFE_B], selectedId: null });
+const nearlyBadge = nearlyCase.markers.filter(isBadge)[0];
+const nearlyClick = nearlyCase.handlers.find((h) => h.target === nearlyBadge && h.type === 'click');
+check('v2.45 탭: 최대 줌에서도 22px 안이면 확대 대신 목록(cluster)', (() => {
+  if (!nearlyClick) return false;
+  nearlyCase.posted.length = 0;
+  nearlyClick.fn({ stop() {} });
+  return nearlyCase.posted.some((raw) => raw.indexOf('cluster') > 0) && nearlyCase.mapCalls.morph === 0 && nearlyCase.mapCalls.fitBounds === 0;
+})(), 'posted=' + JSON.stringify(nearlyCase.posted) + ' morph=' + nearlyCase.mapCalls.morph);
+
+// 옜 배지 방어 — 지금 핀에 없는 무리를 누르면 그 무리로 날아가지 않고 다시 계산합니다
+const orphanCase = bootEmbed({ project: project100k, zoom: 19 });
+orphanCase.win.__reelpinReceive({ type: 'state', pins: [CAFE_A, CAFE_B], selectedId: null });
+const orphanBadge = orphanCase.markers.filter(isBadge)[0];
+const orphanClick = orphanCase.handlers.find((h) => h.target === orphanBadge && h.type === 'click');
+orphanCase.win.__reelpinReceive({ type: 'state', pins: [FOOD_1], selectedId: null });
+check('v2.45 방어: 옛 무리를 눌러도 목록·확대로 새지 않는다', (() => {
+  if (!orphanClick) return false;
+  orphanCase.posted.length = 0;
+  orphanClick.fn({ stop() {} });
+  return orphanCase.posted.length === 0 && orphanCase.mapCalls.fitBounds === 0;
+})());
+
 // ── 3. 백그라운드 복귀: WebView 프로세스 종료 → 자동 재로딩 ──
 const nativeMap = read('src/components/RealMapView.js');
 check('iOS: onContentProcessDidTerminate 가 붙어 있다 (까만 화면의 원인)',
@@ -209,8 +289,8 @@ check('복구: retry 는 reloadKey 를 올려 WebView 를 다시 띄운다',
 
 // ── 4. 빌드 번호 ────────────────────────────────────────────
 const app = JSON.parse(read('app.json')).expo;
-check('빌드: ios.buildNumber = 22 · 버전 2.40.0 유지',
-  String(app.ios.buildNumber) === '22' && app.version === '2.40.0',
+check('빌드: ios.buildNumber = 23 · 버전 2.40.0 유지',
+  String(app.ios.buildNumber) === '23' && app.version === '2.40.0',
   app.version + ' (' + app.ios.buildNumber + ')');
 
 if (fails) {

@@ -287,6 +287,8 @@ const screenSource = read('src/screens/MapScreen.js');
 const listSource = read('src/components/PinListView.js');
 const searchSource = read('src/components/PinSearchBar.js');
 const clusterSource = read('src/utils/cluster.js');
+const embedSource = read('src/components/mapEmbedHtml.js');
+const nativeSource = read('src/components/RealMapView.js');
 const searchUtilSource = read('src/utils/searchPins.js');
 const strip = (code) => code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
@@ -321,6 +323,19 @@ const wiring = [
   ['순수 계산: 클러스터는 DOM 을 건드리지 않음', strip(clusterSource).indexOf('window') < 0 && strip(clusterSource).indexOf('document') < 0],
   ['순수 계산: 검색은 화면을 import 하지 않음', strip(searchUtilSource).indexOf('react') < 0],
   ['버전: v2.5 주석', mapSource.indexOf('v2.5') > 0 && screenSource.indexOf('v2.5') > 0],
+  // ── v2.45 — 분류 필터 · 클러스터 배지 ─────────────────────
+  //   · 필터를 바꾼 뒤 옛 배지가 남지 않는가 (카페를 눌러도 `2` 가 남아 있던 문제)
+  //   · 배지를 눌렀을 때 항상 무언가 일어나는가 (최대 줌에서도 겹친 핀은 목록으로)
+  ['v2.45 네이티브: 배지 지문은 null 로 비운다(클러스터 0개일 때도 다시 그림)', /var badgeSig = null;/.test(embedSource) && /badgeSig = null;/.test(embedSource) && /badgeSig = '';/.test(embedSource) === false],
+  ['v2.45 네이티브: 배지 클릭은 지금의 무리를 본다', embedSource.indexOf('expandCluster(wanted[capturedKey] || capturedGroup)') > 0],
+  ['v2.45 네이티브: 지금 핀에 없는 무리는 다시 계산', embedSource.indexOf('if (members.length < 2) {') > 0 && embedSource.indexOf('type: \'cluster\'') > 0],
+  ['v2.45 네이티브: 최대 줌에서 겹친 핀은 RN 으로 목록 요청', /post\(\{ type: 'cluster', ids:/.test(embedSource)],
+  ['v2.45 네이티브: RN 이 cluster 메시지를 받아 onClusterPress 로 넘김', nativeSource.indexOf("message.type === 'cluster'") > 0 && nativeSource.indexOf('onClusterPressRef.current(ids)') > 0],
+  ['v2.45 웹: 배지 클릭은 지금의 무리(clusterGroupsRef)', mapSource.indexOf('clusterGroupsRef.current.get(key)') > 0],
+  ['v2.45 웹: 지금 핀에 없는 무리는 버리고 다시 계산', mapSource.indexOf('currentIds.has(String(member.id))') > 0],
+  ['v2.45 웹: 최대 줌에서 겹친 핀은 목록 요청', mapSource.indexOf('onClusterPressRef.current(members.map((member) => member.id))') > 0],
+  ['v2.45 지도 화면: onClusterPress 를 지도에 넘김', screenSource.indexOf('onClusterPress={handleClusterPress}') > 0],
+  ['v2.45 지도 화면: 겹친 핀 목록 시트(레이어 팝업)', screenSource.indexOf('map-cluster-sheet') > 0 && screenSource.indexOf('겹친 핀') > 0],
 ];
 for (const [label, ok] of wiring) {
   check(label, ok);

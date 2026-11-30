@@ -26,6 +26,7 @@ import {
   DEFAULT_CATEGORIES,
   countByCategory,
   filterOptions,
+  getCategoryColor,
   nextFilterAfterRemoval,
   nextFilterAfterRename,
 } from '../utils/categories';
@@ -521,6 +522,23 @@ export default function MapScreen({
     [onSelectPin]
   );
 
+  /**
+   * v2.45 — 클러스터 배지를 눌렀는데 **최대 줌에서도 같은 자리에 겹쳐** 있는 핀들.
+   *   확대로는 풀리지 않으므로 그 핀들만 담은 작은 목록을 띄워 하나를 고르게 합니다.
+   *   (예전에는 눌러도 화면이 그대로여서 "안 눌린다"고 느껴졌습니다)
+   */
+  const [clusterPinIds, setClusterPinIds] = useState(null);
+  const clusterPins = useMemo(() => {
+    if (!clusterPinIds || !clusterPinIds.length) return null;
+    const wanted = new Set(clusterPinIds.map((id) => String(id)));
+    const list = (Array.isArray(pins) ? pins : []).filter((pin) => pin && wanted.has(String(pin.id)));
+    return list.length > 1 ? list : null;
+  }, [clusterPinIds, pins]);
+  const handleClusterPress = useCallback((ids) => {
+    const next = (Array.isArray(ids) ? ids : []).map((id) => String(id));
+    setClusterPinIds(next.length > 1 ? next : null);
+  }, []);
+
   /** 검색어 지우기 — 300ms 기다리지 않고 바로 원래 지도 상태로 돌아갑니다. */
   const clearSearch = useCallback(() => {
     setQuery('');
@@ -940,6 +958,7 @@ export default function MapScreen({
           onLongPress={handleMapLongPress}
           droppedPoint={placePoint}
           focusAnchorY={placePoint ? 0.15 : 0.5}
+          onClusterPress={handleClusterPress}
           bottomLift={bottomLift}
         />
 
@@ -1256,6 +1275,56 @@ export default function MapScreen({
         )}
       </View>
 
+      {/* v2.45 — 같은 자리에 겹친 핀 고르기: 클러스터 배지를 눌렀는데 최대 줌에서도 풀리지 않을 때.
+          목록과 같은 레이어 팝업 틀(LayerSheet)을 씁니다 — ✕·바깥 탭으로 닫으면 지도 그대로. */}
+      {clusterPins && (
+        <LayerSheet
+          visible
+          onClose={() => setClusterPinIds(null)}
+          icon="layers"
+          title={'겹친 핀 ' + clusterPins.length + '곳'}
+          closeLabel="겹친 핀 닫기"
+          overlayTestID="map-cluster-overlay"
+          testID="map-cluster-sheet"
+          headerTestID="map-cluster-sheet-header"
+          closeTestID="map-cluster-sheet-close"
+          zIndex={45}
+        >
+          <ScrollView contentContainerStyle={styles.clusterList} testID="map-cluster-list">
+            <Text style={styles.clusterHint}>같은 자리에 있어 지도에서 겹쳐 보여요 · 하나를 골라 주세요</Text>
+            {clusterPins.map((pin) => (
+              <Pressable
+                key={String(pin.id)}
+                style={styles.clusterRow}
+                onPress={() => {
+                  setClusterPinIds(null);
+                  openPinFromList(pin);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={pin.name}
+                testID={'map-cluster-row-' + pin.id}
+              >
+                <View
+                  style={[
+                    styles.clusterDot,
+                    { backgroundColor: getCategoryColor(pin.category, categories) },
+                  ]}
+                />
+                <View style={styles.clusterTextWrap}>
+                  <Text style={styles.clusterName} numberOfLines={1}>
+                    {pin.name}
+                  </Text>
+                  <Text style={styles.clusterSub} numberOfLines={1}>
+                    {[pin.category, pin.area].filter(Boolean).join(' · ')}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+              </Pressable>
+            ))}
+          </ScrollView>
+        </LayerSheet>
+      )}
+
       {/* v2.5 — 📋 목록 보기: v2.19.1 — 전체 화면을 갈아끼우지 않고 **내 정보·돋보기와 같은
           레이어 팝업**(LayerSheet · 높이 86% · 같은 딤)으로 열립니다. ✕ 또는 바깥 탭 = 지도로 복귀. */}
       {view === 'list' && (
@@ -1432,6 +1501,47 @@ const styles = StyleSheet.create({
     marginTop: 0,
   },
   // v2.19 — 컬렉션만 보기 칩 (분류 칩 줄 바로 아래 · 다크 필) — × 로 해제
+  // v2.45 — 같은 자리에 겹친 핀 고르기 목록
+  clusterList: {
+    padding: 16,
+    paddingBottom: 28,
+  },
+  clusterHint: {
+    ...typography.sub,
+    color: '#64748B',
+    fontSize: 12,
+    marginBottom: 10,
+  },
+  clusterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: radius.lg,
+    backgroundColor: colors.white,
+    marginBottom: 8,
+    ...cardShadow,
+  },
+  clusterDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  clusterTextWrap: {
+    flex: 1,
+  },
+  clusterName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  clusterSub: {
+    ...typography.sub,
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 2,
+  },
   collectionChipWrap: {
     flexDirection: 'row',
     paddingHorizontal: 16,

@@ -63,11 +63,14 @@ export default function RealMapView({
   onLongPress = null,
   droppedPoint = null,
   focusAnchorY = 0.5,
+  // v2.45 — 클러스터 배지를 눌렀는데 최대 줌에서도 겹쳐 있을 때 그 핀 id 들을 넘깁니다
+  onClusterPress = null,
   // v2.42 — 앱이 화면 끝(홈 인디케이터)까지 그리므로 확대/축소·안내도 이만큼 올립니다.
   bottomLift = 0,
 }) {
   const webRef = useRef(null);
   const readyRef = useRef(false);
+  const onClusterPressRef = useRef(onClusterPress);
   const [status, setStatus] = useState('loading'); // loading | ready | error
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -80,6 +83,10 @@ export default function RealMapView({
   useEffect(() => {
     if (typeof onStatus === 'function') onStatus(status);
   }, [status, onStatus]);
+
+  useEffect(() => {
+    onClusterPressRef.current = onClusterPress;
+  }, [onClusterPress]);
 
   /** 페이지로 메시지 보내기 — 로드 전에는 조용히 무시됩니다(준비되면 다시 보냅니다) */
   const post = useCallback((payload) => {
@@ -154,6 +161,12 @@ export default function RealMapView({
       }
       if (message.type === 'select') {
         if (typeof onSelect === 'function') onSelect(message.id);
+        return;
+      }
+      if (message.type === 'cluster') {
+        // v2.45 — 최대 줌에서도 같은 자리에 겹친 핀들 — 목록에서 고르게 합니다
+        const ids = Array.isArray(message.ids) ? message.ids : [];
+        if (ids.length && typeof onClusterPressRef.current === 'function') onClusterPressRef.current(ids);
         return;
       }
       if (message.type === 'longpress') {

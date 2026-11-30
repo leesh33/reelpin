@@ -105,7 +105,10 @@ const EMBED_SCRIPT = `
   var ready = false;
   var markers = {};
   var badges = {};
-  var badgeSig = '';
+  // v2.45 — 배지 묶음 지문. null = '아직 모름' → 핀이 바뀌면 무조건 다시 그립니다.
+  //   (예전에는 '' 로 비웠는데, 새 화면에 클러스터가 하나도 없으면 '' === '' 이라
+  //    **필터를 바꾼 뒤 옛 배지가 그대로 남았습니다** — 카페를 눌러도 '2' 가 남아 있던 이유)
+  var badgeSig = null;
   var meDot = null;
   var meCircle = null;
   var droppedMarker = null;
@@ -348,33 +351,62 @@ const EMBED_SCRIPT = `
           position: new nv.LatLng(group.lat, group.lng), map: map,
           icon: clusterIcon(group.count, group.color), title: group.count + '\\uACF3', zIndex: 300, clickable: true
         });
-        (function (captured) {
+        (function (capturedKey, capturedGroup) {
           nv.Event.addListener(marker, 'click', function (event) {
             if (event && typeof event.stop === 'function') event.stop();
-            expandCluster(captured);
+            // v2.45 — 지금의 무리를 봅니다 (배지를 만들 때의 옛 무리가 아니라)
+            expandCluster(wanted[capturedKey] || capturedGroup);
           });
-        })(group);
+        })(key, group);
         badges[key] = marker;
       });
     }
   }
 
+  /**
+   * 클러스터 배지를 누르면 그 무리의 핀들이 화면에서 벌어지게 확대합니다. (웹과 같은 규칙 · v2.45)
+   *   ① 지금 화면에 있는 핀만 셉니다 — 옛 배지가 남아 있어도 엉뚱한 곳으로 날아가지 않습니다
+   *   ② 최대 줌에서도 겹쳐 있으면 확대 대신 그 핀 목록을 RN 에 알립니다 (type: cluster)
+   */
   function expandCluster(group) {
     if (!map || !nv || !group || !group.members || !group.members.length) return;
-    var members = group.members;
-    var xs = members.map(function (m) { return m.x; });
-    var ys = members.map(function (m) { return m.y; });
+    var alive = {};
+    (state.pins || []).forEach(function (pin) { if (pin && pin.id != null) alive[String(pin.id)] = true; });
+    var members = group.members.filter(function (m) {
+      return m && alive[String(m.id)] && isFinite(Number(m.lat)) && isFinite(Number(m.lng));
+    });
+    if (members.length < 2) {
+      badgeSig = null;
+      render();
+      return;
+    }
+    // 화면 픽셀은 **지금 투영**으로 다시 잽니다 (배지를 만들 때의 옛 좌표가 아니라)
+    var pts = members.map(function (m) { var p = project(m.lat, m.lng); return p || { x: m.x, y: m.y }; });
+    var xs = pts.map(function (p) { return p.x; });
+    var ys = pts.map(function (p) { return p.y; });
     var spread = Math.max(Math.max.apply(null, xs) - Math.min.apply(null, xs),
                           Math.max.apply(null, ys) - Math.min.apply(null, ys));
+    var zoom = Number(map.getZoom()) || 14;
+    var maxZoom = map.getMaxZoom();
+    // 최대 줌에서도 기준 거리(CLUSTER_THRESHOLD) 안이면 확대해도 풀리지 않습니다 → 목록에서 고르게
+    var cannotSplit = spread * Math.pow(2, maxZoom - zoom) < CLUSTER_THRESHOLD;
     try {
-      if (members.length > 1 && spread >= 2) {
+      if (cannotSplit) {
+        post({ type: 'cluster', ids: members.map(function (m) { return m.id; }) });
+        return;
+      }
+      if (spread >= 2 && zoom < maxZoom) {
         var bounds = new nv.LatLngBounds();
         members.forEach(function (m) { bounds.extend(new nv.LatLng(m.lat, m.lng)); });
-        map.fitBounds(bounds, { top: 110, right: 64, bottom: 180, left: 64, maxZoom: 19 });
-      } else {
-        var zoom = Math.min((map.getZoom() || 14) + 2, map.getMaxZoom());
-        map.morph(new nv.LatLng(group.lat, group.lng), zoom, { duration: 500, easing: 'easeOutCubic' });
+        map.fitBounds(bounds, { top: 110, right: 64, bottom: 180, left: 64, maxZoom: maxZoom });
+        return;
       }
+      if (zoom < maxZoom) {
+        map.morph(new nv.LatLng(group.lat, group.lng), Math.min(zoom + 2, maxZoom), { duration: 500, easing: 'easeOutCubic' });
+        return;
+      }
+      // 최대 줌에서도 같은 자리에 겹친 핀 — 확대로는 풀리지 않으니 목록에서 고르게 합니다
+      post({ type: 'cluster', ids: members.map(function (m) { return m.id; }) });
     } catch (e) {}
   }
 
@@ -610,7 +642,7 @@ const EMBED_SCRIPT = `
     if (next.initialZoom !== undefined) state.initialZoom = next.initialZoom;
     if (!ready) return;
     if (previousPins !== state.pins || previousSelected !== state.selectedId) {
-      badgeSig = '';
+      badgeSig = null;
       render();
     }
     applyMe();
