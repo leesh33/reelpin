@@ -8,9 +8,9 @@
     "scheme": "reelpin",
     "userInterfaceStyle": "light",
     "splash": {
-      "image": "./assets/icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#F7F7F9"
+      "image": "./assets/splash.png",
+      "resizeMode": "cover",
+      "backgroundColor": "#0D9488"
     },
     "assetBundlePatterns": [
       "**/*"

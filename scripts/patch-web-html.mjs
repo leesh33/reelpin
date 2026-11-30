@@ -163,6 +163,14 @@ export const PWA_HEAD_TAGS = [
   },
   { key: 'reelpin-font', marker: 'id="reelpin-font"', html: '<style id="reelpin-font">\n' + FONT_CSS + '\n</style>' },
 
+  // v2.45 — 첫 화면 배경색 = 스플래시 색(#0D9488).
+  //   자바스크립트가 붙기 전 흰 화면이 번쩍이던 것을 없애고, 앱이 그리는 첫 화면(전체화면 핀)과 이어집니다.
+  {
+    key: 'splash-bg',
+    marker: 'id="reelpin-splash-css"',
+    html: '<style id="reelpin-splash-css">html,body,#root{background:#0D9488;}</style>',
+  },
+
   // 2026-11-21 — VibeAiClub 소유 인증(방법 1: <head> meta)
   {
     key: 'vibeaiclub-verify',

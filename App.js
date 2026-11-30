@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, SafeAreaView, StatusBar, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Platform, SafeAreaView, StatusBar, StyleSheet, useWindowDimensions, View } from 'react-native';
 // v2.41 — 📱 상단 노치(안전 영역) 높이를 실제 기기에서 읽어 상태바 배경을 칠합니다
 import { SafeAreaProvider, useSafeAreaInsets, initialWindowMetrics } from 'react-native-safe-area-context';
 import { AppText as Text } from './src/components/AppText';
@@ -116,6 +116,15 @@ import { useBottomLift } from './src/utils/safeArea';
 import { colors, tabBar, typography } from './src/theme';
 
 const TOP_INSET = Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0;
+
+/**
+ * v2.45 — 🟢 첫 화면(스플래시)은 **화면 전체를 채우는 한 장**입니다.
+ *   · 네이티브 스플래시(app.json 의 splash · 같은 그림 · resizeMode cover)와
+ *     앱이 준비되는 동안의 이 화면이 **같은 그림/같은 색**이라, 넘어갈 때 네모난 상자가 번쩍이지 않습니다.
+ *   · 그림은 1290×2796(#0D9488 배경 + 가운데 흰 핀) — 어떤 화면비에서도 cover 로 여백 없이 채워집니다.
+ */
+const SPLASH_IMAGE = require('./assets/splash.png');
+const SPLASH_BG = '#0D9488';
 
 /**
  * v2.41 — 📱 **상단 상태바 시인성**
@@ -1470,13 +1479,14 @@ function AppShell() {
   if (!ready) {
     return (
       <View style={styles.splash}>
-        <ExpoStatusBar style="light" />
-        <View style={styles.splashPin}>
-          <Text style={styles.splashPinText}>📍</Text>
+        <ExpoStatusBar style="light" backgroundColor={SPLASH_BG} />
+        {/* v2.45 — 첫 화면을 **전체화면**으로: 같은 색(#0D9488) 배경 위에 핀 그림만 크게.
+            (예전에는 64px 초록 사각형 안의 📍 이모지 + 남색 배경 → 앱 아이콘처럼 네모진 상자가 떴습니다) */}
+        <Image source={SPLASH_IMAGE} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
+        <View style={styles.splashFoot}>
+          <ActivityIndicator color={colors.white} />
+          <Text style={styles.splashSub}>저장한 릴스 맛집을 지도에 꽂는 중…</Text>
         </View>
-        <Text style={styles.splashTitle}>Reelspin</Text>
-        <Text style={styles.splashSub}>저장한 릴스 맛집을 지도에 꽂는 중…</Text>
-        <ActivityIndicator color={colors.brand} style={{ marginTop: 18 }} />
       </View>
     );
   }
@@ -1687,30 +1697,22 @@ const styles = StyleSheet.create({
   },
   splash: {
     flex: 1,
-    backgroundColor: colors.navy,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  splashPin: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
-    backgroundColor: colors.brand,
+    backgroundColor: SPLASH_BG,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  splashPinText: {
-    fontSize: 30,
-  },
-  splashTitle: {
-    ...typography.h1,
-    color: colors.white,
-    marginTop: 6,
+  // 화면 아래쪽에만 로딩 표시 — 그림은 화면 전체를 채웁니다
+  splashFoot: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 64,
+    alignItems: 'center',
+    gap: 12,
   },
   splashSub: {
     ...typography.sub,
-    color: '#93A2BC',
+    color: 'rgba(255,255,255,0.86)',
     fontSize: 12,
   },
 });
