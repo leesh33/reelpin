@@ -27,15 +27,33 @@
  */
 
 /**
+ * v2.45 — 예전 버전이 기기에 저장해 둔 **예시(샘플) 핀**인지.
+ *
+ *   · v1.0~v2.44 에는 첫 실행 화면을 보여 주려고 샘플 4곳을 진짜 핀처럼 저장했습니다.
+ *     (id 가 `seed-…` 이거나 `isSeed: true`)
+ *   · v2.45 부터는 **샘플을 아예 만들지 않습니다**(새로 시작하면 핀 0곳).
+ *     다만 예전에 저장된 기기에서는 그 값이 남아 있을 수 있어, 읽을 때 걸러 냅니다.
+ */
+export function isSamplePin(pin) {
+  if (!pin || typeof pin !== 'object') return false;
+  if (pin.isSeed === true) return true;
+  return String(pin.id || '').indexOf('seed-') === 0;
+}
+
+/** 샘플 핀을 걷어낸 목록 (저장·업로드·공유·개수는 항상 이 목록으로) */
+export function stripSamplePins(list) {
+  return (Array.isArray(list) ? list : []).filter((pin) => pin && !isSamplePin(pin));
+}
+
+/**
  * v2.44 — 기기에 **저장할** 핀 목록을 정합니다.
- *   · 첫 실행 예시 핀(`seed-…`)만 있으면 `null` → 저장하지 않습니다(화면 예시일 뿐).
- *   · 진짜 핀이 하나라도 있으면 예시 핀을 빼고 그 핀들만 저장합니다.
+ *   · 예전 버전이 남긴 예시 핀(`seed-…`)은 저장하지 않습니다.
  *   · 핀이 0개면 `[]` 을 돌려줍니다 — 마지막 핀을 지운 사실도 저장돼야 합니다.
  *     (예전에는 빈 목록을 저장하지 않아, 지운 핀이 새로고침 뒤 되살아났습니다)
  */
 export function persistablePins(pins) {
   const list = Array.isArray(pins) ? pins.filter(Boolean) : [];
-  const real = list.filter((pin) => pin.isSeed !== true && String(pin.id || '').indexOf('seed-') !== 0);
+  const real = stripSamplePins(list);
   if (real.length === 0 && list.length > 0) return null;
   return real;
 }

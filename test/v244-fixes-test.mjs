@@ -29,11 +29,10 @@ import {
 import { NEARBY_RADIUS_M, findNearbyPins, radiusLabel } from '../src/services/location.js';
 import { buildAlertFeed } from '../src/utils/alertFeed.js';
 import { nearbyToastMessage } from '../src/components/GeofenceToast.js';
-import { SEED_PINS, isSeedPin, stripSeedPins } from '../src/data/seedPins.js';
 import { planCloudSync } from '../src/services/cloudSync.js';
 import { buildShareUrl, decodeSharePins, encodeSharePins, shareMessage } from '../src/utils/shareMap.js';
 import { buildResultPins } from '../src/utils/saveResult.js';
-import { buildPin, persistablePins } from '../src/utils/pins.js';
+import { buildPin, isSamplePin, persistablePins, stripSamplePins } from '../src/utils/pins.js';
 import { pinSearchQuery } from '../src/utils/links.js';
 import { loadDataOwner, loadPins, savePins, saveDataOwner, clearPins } from '../src/storage.js';
 
@@ -156,32 +155,40 @@ check('추출기: 성수 좌표를 상호 후보에 박지 않는다', /lat: 37\
 check('저장: 자리표시자 후보는 핀이 되지 않는다', buildResultPins([{ id: 'x', name: '이름 없는 릴스 장소' }], { now: '2026-11-25T10:00:00+09:00' }).length === 0);
 check('저장: 좌표가 없으면 null 로 둔다', buildPin({ name: '가게', lat: undefined, lng: undefined }).lat === null);
 
-// ── 4. P0-4 샘플 핀 ──────────────────────────────────────────
-console.log('\n── P0-4 첫 실행 샘플 핀 ──');
-check('샘플 핀 4곳 모두 isSeed', SEED_PINS.length === 4 && SEED_PINS.every((p) => isSeedPin(p) === true));
-check('일반 핀은 샘플이 아님', isSeedPin({ id: 'pin-1', name: '가게' }) === false && isSeedPin(null) === false);
-check('샘플 걷어내기', stripSeedPins(SEED_PINS.concat([{ id: 'pin-1', name: '가게' }])).length === 1);
+// ── 4. P0-4 예시(샘플) 핀 ──────────────────────────────────
+//   v2.45 — 예시 데이터를 **아예 없앴습니다**: 새로 시작하면 핀 0곳.
+//            예전 버전이 기기에 저장해 둔 `seed-…` 값만 읽을 때 걸러 냅니다.
+console.log('\n── P0-4 예시 핀 (없음) ──');
+const LEGACY_SAMPLES = [
+  { id: 'seed-a', name: '예전 예시 1', isSeed: true },
+  { id: 'seed-b', name: '예전 예시 2' },
+];
+check('예시 핀 파일이 저장소에서 사라졌다', fs.existsSync(path.join(process.cwd(), 'src/data/seedPins.js')) === false);
+check('앱 코드 어디에도 예시 핀 목록이 없다', fs.readdirSync(path.join(process.cwd(), 'src/data')).join(',').indexOf('seed') < 0);
+check('일반 핀은 샘플이 아님', isSamplePin({ id: 'pin-1', name: '가게' }) === false && isSamplePin(null) === false);
+check('예전 예시 핀은 샘플로 판정', LEGACY_SAMPLES.every((p) => isSamplePin(p) === true));
+check('샘플 걷어내기', stripSamplePins(LEGACY_SAMPLES.concat([{ id: 'pin-1', name: '가게' }])).length === 1);
 
 const firstRun = await loadPins();
 const rawAfterLoad = await AsyncStorage.getItem('reelpin.pins.v1');
-check('첫 실행: 샘플을 화면 예시로만 준다', firstRun.length === 4);
-check('첫 실행: 샘플을 **저장하지 않는다**', rawAfterLoad == null, String(rawAfterLoad));
-await savePins(SEED_PINS.concat([{ id: 'pin-real', name: '진짜 가게', lat: 37.5, lng: 127 }]));
+check('첫 실행: 핀 0곳 (예시를 주지 않는다)', firstRun.length === 0, JSON.stringify(firstRun));
+check('첫 실행: 저장값도 만들지 않는다', rawAfterLoad == null, String(rawAfterLoad));
+await savePins(LEGACY_SAMPLES.concat([{ id: 'pin-real', name: '진짜 가게', lat: 37.5, lng: 127 }]));
 const afterSave = await loadPins();
-check('저장값: 샘플은 읽을 때 걸러진다', afterSave.length === 1 && afterSave[0].id === 'pin-real', JSON.stringify(afterSave.map((p) => p.id)));
+check('저장값: 예전 예시 핀은 읽을 때 걸러진다', afterSave.length === 1 && afterSave[0].id === 'pin-real', JSON.stringify(afterSave.map((p) => p.id)));
 
-check('저장 목록: 예시 핀만 있으면 저장 안 함', persistablePins(SEED_PINS) === null);
+check('저장 목록: 예전 예시 핀만 있으면 저장 안 함', persistablePins(LEGACY_SAMPLES) === null);
 check('저장 목록: 빈 목록은 저장한다(마지막 핀 삭제 반영)', Array.isArray(persistablePins([])) && persistablePins([]).length === 0);
-check('저장 목록: 예시+진짜면 진짜만', persistablePins(SEED_PINS.concat([{ id: 'pin-real', name: '진짜' }])).length === 1);
+check('저장 목록: 예시+진짜면 진짜만', persistablePins(LEGACY_SAMPLES.concat([{ id: 'pin-real', name: '진짜' }])).length === 1);
 
-const plan = planCloudSync(SEED_PINS.concat([{ id: 'pin-real', name: '진짜 가게' }]), []);
-check('클라우드: 샘플은 업로드하지 않는다', plan.toUpload.length === 1 && plan.toUpload[0].id === 'pin-real', JSON.stringify(plan.toUpload.map((p) => p.id)));
-check('클라우드: 병합 결과에도 샘플이 없다', plan.merged.length === 1 && plan.merged[0].id === 'pin-real');
-const shareCode = encodeSharePins(SEED_PINS.concat([{ id: 'pin-real', name: '진짜 가게', area: '성수동', lat: 37.5, lng: 127 }]));
+const plan = planCloudSync(LEGACY_SAMPLES.concat([{ id: 'pin-real', name: '진짜 가게' }]), []);
+check('클라우드: 예전 예시 핀은 업로드하지 않는다', plan.toUpload.length === 1 && plan.toUpload[0].id === 'pin-real', JSON.stringify(plan.toUpload.map((p) => p.id)));
+check('클라우드: 병합 결과에도 예시 핀이 없다', plan.merged.length === 1 && plan.merged[0].id === 'pin-real');
+const shareCode = encodeSharePins(LEGACY_SAMPLES.concat([{ id: 'pin-real', name: '진짜 가게', area: '성수동', lat: 37.5, lng: 127 }]));
 const shareDecoded = decodeSharePins(shareCode);
-check('공유 링크: 샘플은 담지 않는다', shareDecoded.count === 1 && shareDecoded.pins[0].name === '진짜 가게', JSON.stringify(shareDecoded.pins.map((p) => p.name)));
-check('공유 문구: 개수에 샘플이 빠진다', shareMessage(SEED_PINS.concat([{ id: 'pin-real', name: '진짜', area: '성수동' }])).indexOf('1곳') > 0, shareMessage(SEED_PINS));
-check('공유 링크: 샘플만 있으면 공유할 핀이 없음', decodeSharePins(encodeSharePins(SEED_PINS)) === null);
+check('공유 링크: 예시 핀은 담지 않는다', shareDecoded.count === 1 && shareDecoded.pins[0].name === '진짜 가게', JSON.stringify(shareDecoded.pins.map((p) => p.name)));
+check('공유 문구: 개수에 예시 핀이 빠진다', shareMessage(LEGACY_SAMPLES.concat([{ id: 'pin-real', name: '진짜', area: '성수동' }])).indexOf('1곳') > 0, shareMessage(LEGACY_SAMPLES));
+check('공유 링크: 예시 핀만 있으면 공유할 핀이 없음', decodeSharePins(encodeSharePins(LEGACY_SAMPLES)) === null);
 
 // ── 5. P0-5 계정 전환 ────────────────────────────────────────
 console.log('\n── P0-5 계정 간 데이터 ──');

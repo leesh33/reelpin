@@ -138,7 +138,6 @@ import {
   VIBEAICLUB_VERIFY_PATH,
 } from '../scripts/patch-web-html.mjs';
 import { colors, mapControls, tabBar } from '../src/theme';
-import { SEED_PINS } from '../src/data/seedPins';
 // v2.17 — '가본 곳만 보기' Y/N 이 쓰는 방문 필터 규칙
 import { VISIT_ALL, VISIT_DONE, filterByVisit } from '../src/utils/searchPins';
 import {
@@ -176,6 +175,70 @@ const SHARED_PINS = [
   { ...SEARCH_PIN, id: 'share-1', name: '공유받은 뚜레쥬르', shared: true, platform: 'share', lat: 37.56, lng: 126.925 },
 ];
 
+// v2.45 — 앱은 더 이상 예시 핀을 만들지 않습니다. 화면 검사에 쓰는 **테스트 고정값 4곳**입니다.
+const FIXTURE_PINS = [
+  {
+    id: 'pin-fixture-1',
+    name: '성수동 소금빵집',
+    area: '성수동',
+    category: '베이커리',
+    menuTags: ['소금빵', '크루아상'],
+    address: '서울 성동구 연무장길 18',
+    lat: 37.5445,
+    lng: 127.0557,
+    sourceUrl: 'https://www.instagram.com/reel/C8xSg2BpQ1K/',
+    platform: 'instagram',
+    note: '평일 오전이 여유로움.',
+    visited: false,
+    createdAt: '2026-11-09T09:12:00+09:00',
+  },
+  {
+    id: 'pin-fixture-2',
+    name: '연남동 딸기 케이크',
+    area: '연남동',
+    category: '디저트',
+    menuTags: ['딸기 케이크', '라떼'],
+    address: '서울 마포구 성미산로 21',
+    lat: 37.56,
+    lng: 126.925,
+    sourceUrl: 'https://www.youtube.com/shorts/9Xk2mQpLz7A',
+    platform: 'youtube',
+    note: '',
+    visited: true,
+    createdAt: '2026-11-10T18:40:00+09:00',
+  },
+  {
+    id: 'pin-fixture-3',
+    name: '망원동 우동집',
+    area: '망원동',
+    category: '맛집',
+    menuTags: ['붓카케 우동'],
+    address: '서울 마포구 월드컵로 8',
+    lat: 37.556,
+    lng: 126.902,
+    sourceUrl: '',
+    platform: 'search',
+    note: '',
+    visited: false,
+    createdAt: '2026-11-11T12:05:00+09:00',
+  },
+  {
+    id: 'pin-fixture-4',
+    name: '검단 아라뱃길 카페',
+    area: '검단',
+    category: '카페',
+    menuTags: ['핸드드립'],
+    address: '인천 서구 아라뱃길 12',
+    lat: 37.592,
+    lng: 126.69,
+    sourceUrl: '',
+    platform: 'search',
+    note: '',
+    visited: false,
+    createdAt: '2026-11-12T15:30:00+09:00',
+  },
+];
+
 // v2.6 — 검색 결과 목록 검사용 핀 ('한성' 으로 두 곳)
 const SEARCH_PINS = [
   { ...SEARCH_PIN, id: 'sr-1', name: '한성치킨', category: '맛집', area: '검단', lat: 37.58282, lng: 126.71412, menuTags: ['후라이드'] },
@@ -187,17 +250,17 @@ const SEARCH_PINS = [
 
 const cases = [
   ['App(첫 화면 = 스플래시)', <App />, false],
-  ['MapScreen', <MapScreen pins={SEED_PINS} selectedPinId={SEED_PINS[0].id} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />],
+  ['MapScreen', <MapScreen pins={FIXTURE_PINS} selectedPinId={FIXTURE_PINS[0].id} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />],
   ['MapScreen(empty)', <MapScreen pins={[]} selectedPinId={null} onSelectPin={noop} radiusMeters={500} onGoPaste={noop} onDeletePin={noop} onToast={noop} />],
   ['PasteScreen', <PasteScreen active pinCount={4} isPro={false} onSaved={noop} onClose={noop} onGoProfile={noop} onToast={noop} />],
   ['PasteScreen(가게명 찾기)', <PasteScreen active pinCount={4} isPro={false} initialMode="search" onSaved={noop} onClose={noop} onGoProfile={noop} onToast={noop} />],
   ['PasteScreen(limit)', <PasteScreen active pinCount={10} isPro={false} onSaved={noop} onClose={noop} onGoProfile={noop} onToast={noop} />],
-  ['ProfileScreen', <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} />],
+  ['ProfileScreen', <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} />],
   // v2.1 — 계정 · 클라우드 동기화 카드 (비로그인 / 로그인)
-  ['ProfileScreen(로그인 전)', <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={null} cloudPinCount={0} onSignIn={noop} onSignUp={noop} onMagicLink={noop} onOAuth={noop} onSignOut={noop} onSyncNow={noop} />],
-  ['ProfileScreen(로그인 후)', <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={{ id: 'u-1', email: 'andy@example.com' }} cloudPinCount={4} cloudSyncing={false} cloudMessage="" onSignIn={noop} onSignUp={noop} onMagicLink={noop} onOAuth={noop} onSignOut={noop} onSyncNow={noop} />],
-  ['ProfileScreen(로그인 후·동기화 중)', <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={{ id: 'u-1', email: 'andy@example.com' }} cloudPinCount={4} cloudSyncing cloudMessage="클라우드에 올리지 못했어요 · 기기에는 저장돼 있어요" onSignIn={noop} onSignUp={noop} onMagicLink={noop} onOAuth={noop} onSignOut={noop} onSyncNow={noop} />],
-  ['PinDetailSheet', <PinDetailSheet pin={SEED_PINS[0]} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />],
+  ['ProfileScreen(로그인 전)', <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={null} cloudPinCount={0} onSignIn={noop} onSignUp={noop} onMagicLink={noop} onOAuth={noop} onSignOut={noop} onSyncNow={noop} />],
+  ['ProfileScreen(로그인 후)', <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={{ id: 'u-1', email: 'andy@example.com' }} cloudPinCount={4} cloudSyncing={false} cloudMessage="" onSignIn={noop} onSignUp={noop} onMagicLink={noop} onOAuth={noop} onSignOut={noop} onSyncNow={noop} />],
+  ['ProfileScreen(로그인 후·동기화 중)', <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={{ id: 'u-1', email: 'andy@example.com' }} cloudPinCount={4} cloudSyncing cloudMessage="클라우드에 올리지 못했어요 · 기기에는 저장돼 있어요" onSignIn={noop} onSignUp={noop} onMagicLink={noop} onOAuth={noop} onSignOut={noop} onSyncNow={noop} />],
+  ['PinDetailSheet', <PinDetailSheet pin={FIXTURE_PINS[0]} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />],
   ['PinDetailSheet(매장정보·배지)', <PinDetailSheet pin={SEARCH_PIN} radiusMeters={500} onClose={noop} onDelete={noop} onToast={noop} />],
   ['PinDetailSheet(매장정보 없음)', <PinDetailSheet pin={{ ...SEARCH_PIN, placeUrl: '', providers: [] }} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />],
   ['ProviderBadges(2곳)', <ProviderBadges item={SEARCH_PIN} />],
@@ -208,32 +271,32 @@ const cases = [
   // v2.2 — 분류 직접 고르기 · 내 분류 만들기
   ['CategoryPicker(기본+커스텀)', <CategoryPicker value="아이랑" onChange={noop} categories={['맛집', '카페', '가볼곳', '아이랑']} onAddCategory={noop} />],
   ['FilterChips(커스텀 분류)', <FilterChips value="아이랑" onChange={noop} categories={['맛집', '카페', '가볼곳', '아이랑']} counts={{ '전체': 6, '맛집': 3, '카페': 1, '가볼곳': 0, '아이랑': 1 }} />],
-  ['MapScreen(커스텀 분류 필터)', <MapScreen pins={SEED_PINS.concat([{ ...SEARCH_PIN, id: 'custom-1', category: '아이랑' }])} categories={['맛집', '카페', '가볼곳', '아이랑']} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} onChangePinCategory={noop} onAddCategory={noop} />],
+  ['MapScreen(커스텀 분류 필터)', <MapScreen pins={FIXTURE_PINS.concat([{ ...SEARCH_PIN, id: 'custom-1', category: '아이랑' }])} categories={['맛집', '카페', '가볼곳', '아이랑']} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} onChangePinCategory={noop} onAddCategory={noop} />],
   ['PinDetailSheet(분류 변경)', <PinDetailSheet pin={{ ...SEARCH_PIN, category: '아이랑' }} categories={['맛집', '카페', '가볼곳', '아이랑']} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} onChangeCategory={noop} onAddCategory={noop} />],
-  ['ProfileScreen(분류 관리)', <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} categories={['맛집', '카페', '가볼곳', '아이랑']} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} onAddCategory={noop} onRenameCategory={noop} onRemoveCategory={noop} />],
+  ['ProfileScreen(분류 관리)', <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} categories={['맛집', '카페', '가볼곳', '아이랑']} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} onAddCategory={noop} onRenameCategory={noop} onRemoveCategory={noop} />],
   ['GeofenceToast(반경 500m 알림)', <GeofenceToast message="반경 500m 안에 2곳 있어요" onPress={noop} />],
   ['GeofenceToast(보기 버튼 포함)', <GeofenceToast message={nearbyToastMessage(3)} onPress={noop} />],
   ['FilterChips', <FilterChips value="전체" onChange={noop} counts={{ 전체: 4 }} />],
   ['TabBar', <TabBar active="map" onChange={noop} />],
-  ['MapCanvas', <MapCanvas pins={SEED_PINS} selectedId={SEED_PINS[0].id} onSelect={noop} radius={300} />],
+  ['MapCanvas', <MapCanvas pins={FIXTURE_PINS} selectedId={FIXTURE_PINS[0].id} onSelect={noop} radius={300} />],
   // v1.5 — Leaflet 지도(웹)가 node 렌더에서 window/document 를 건드리지 않는지
-  ['RealMapView.web(SSR 안전)', <RealMapViewWeb pins={SEED_PINS} selectedId={SEED_PINS[0].id} onSelect={noop} myCoords={{ lat: 37.5824, lng: 126.7144 }} radiusMeters={500} />],
+  ['RealMapView.web(SSR 안전)', <RealMapViewWeb pins={FIXTURE_PINS} selectedId={FIXTURE_PINS[0].id} onSelect={noop} myCoords={{ lat: 37.5824, lng: 126.7144 }} radiusMeters={500} />],
   ['RealMapView.web(핀 없음)', <RealMapViewWeb pins={[]} selectedId={null} onSelect={noop} />],
-  ['PinDetailSheet(내 위치 거리)', <PinDetailSheet pin={SEED_PINS[0]} radiusMeters={300} distanceMeters={320} onClose={noop} onDelete={noop} onToast={noop} />],
+  ['PinDetailSheet(내 위치 거리)', <PinDetailSheet pin={FIXTURE_PINS[0]} radiusMeters={300} distanceMeters={320} onClose={noop} onDelete={noop} onToast={noop} />],
   ['GeofenceToast(짧은 안내)', <GeofenceToast message={nearbyToastMessage(1)} onPress={noop} />],
   // v2.28.0 — 반경 밖·위치 없음은 큰 안내 카드 없이 헤더 🔔 뱃지가 맡습니다(토스트 미노출)
   ['GeofenceToast(문구 없음 → 미노출)', <GeofenceToast message="" onPress={noop} />, true],
   // v1.7 — 인앱 네이버 플레이스 모달이 node 렌더에서 window 를 건드리지 않는지
   ['InAppPlaceModal.web(SSR 안전)', <InAppPlaceModalWeb pin={SEARCH_PIN} onClose={noop} onToast={noop} />],
   // v2.0 — 공유받은 지도 배너 · 상세 시트 전화/주소 · 네이버 플레이스 상세 직행
-  ['MapScreen(공유받은 지도)', <MapScreen pins={SEED_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} sharedPins={SHARED_PINS} onAddSharedPins={noop} onDismissShared={noop} />],
+  ['MapScreen(공유받은 지도)', <MapScreen pins={FIXTURE_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} sharedPins={SHARED_PINS} onAddSharedPins={noop} onDismissShared={noop} />],
   ['PinDetailSheet(전화·주소·placeId)', <PinDetailSheet pin={{ ...SEARCH_PIN, phone: '0507-1375-1660', naverPlaceId: '1736095566' }} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />],
   ['PinDetailSheet(공유받은 핀 읽기 전용)', <PinDetailSheet pin={{ ...SHARED_PINS[0], phone: '02-123-4567' }} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} readOnly />],
   ['InAppPlaceModal.web(핀 없음)', <InAppPlaceModalWeb pin={null} onClose={noop} onToast={noop} />, true],
   // v2.5 — 검색창 · 목록 보기 (node 렌더에서 window/document 를 건드리지 않는지)
   ['PinSearchBar', <PinSearchBar value="" onChange={noop} />],
   ['PinSearchBar(검색어 있음 · ✕)', <PinSearchBar value="베통" onChange={noop} onClear={noop} />],
-  ['PinListView', <PinListView pins={SEED_PINS} categories={['맛집', '카페', '가볼곳', '아이랑']} filter="전체" counts={{ '전체': 4 }} myCoords={{ lat: 37.5828, lng: 126.7141 }} onSelectPin={noop} onChangeFilter={noop} onQueryChange={noop} />],
+  ['PinListView', <PinListView pins={FIXTURE_PINS} categories={['맛집', '카페', '가볼곳', '아이랑']} filter="전체" counts={{ '전체': 4 }} myCoords={{ lat: 37.5828, lng: 126.7141 }} onSelectPin={noop} onChangeFilter={noop} onQueryChange={noop} />],
   ['PinListView(검색 결과 없음)', <PinListView pins={[]} query="없는가게" filter="전체" myCoords={null} onSelectPin={noop} onClearQuery={noop} />],
   ['PinListView(핀 없음 · 위치 없음)', <PinListView pins={[]} filter="전체" myCoords={null} onSelectPin={noop} onGoPaste={noop} />],
   // v2.6 — 검색 결과 2곳 이상이면 지도 위 콤팩트 결과 목록
@@ -263,15 +326,15 @@ for (const [label, element, allowEmpty] of cases) {
 const contentCases = [
   ['PinDetailSheet: [매장 정보 보기] 버튼', <PinDetailSheet pin={SEARCH_PIN} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />, ['매장 정보 보기', '카카오맵']],
   ['PinDetailSheet: 출처 배지 두 개', <PinDetailSheet pin={SEARCH_PIN} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />, ['카카오', '네이버']],
-  ['PinDetailSheet: 링크 핀에는 원본 릴스 행', <PinDetailSheet pin={SEED_PINS[0]} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />, ['인스타 릴스', 'instagram.com/reel']],
+  ['PinDetailSheet: 링크 핀에는 원본 릴스 행', <PinDetailSheet pin={FIXTURE_PINS[0]} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />, ['인스타 릴스', 'instagram.com/reel']],
   ['PasteScreen: 3탭(릴스·사진·가게명)', <PasteScreen active pinCount={4} isPro={false} onSaved={noop} onClose={noop} onGoProfile={noop} onToast={noop} />, ['릴스 링크', '사진으로 찾기', '가게명 찾기']],
   ['PasteScreen(가게명 찾기): 검색 입력·버튼', <PasteScreen active pinCount={4} isPro={false} initialMode="search" onSaved={noop} onClose={noop} onGoProfile={noop} onToast={noop} />, ['가게명 · 동네', '가게 찾기', '성수동 소금빵']],
   ['PasteScreen: 혼합 붙여넣기 안내', <PasteScreen active pinCount={4} isPro={false} onSaved={noop} onClose={noop} onGoProfile={noop} onToast={noop} />, ['문구를 통째로 붙여넣어도 돼요', '유튜브는 제목을']],
   ['ExtractedTitleNote: 읽어온 제목 표기', <ExtractedTitleNote title="성수동 소금빵 맛집 베통" />, ['읽어온 제목:', '성수동 소금빵 맛집 베통']],
   ['ExtractedTitleNote: 인스타 안내 + 원탭 버튼', <ExtractedTitleNote notice="인스타는 보안상 제목을 못 읽어와요" onSearchByName={noop} />, ['인스타는 보안상 제목을 못 읽어와요', '가게명으로 찾기']],
   // v2.17.1 — `주변 500m` 는 오른쪽 스택에서 왼쪽 하단 도구 메뉴 안으로 들어갔습니다(접힌 상태에는 안 보임).
-  ['MapScreen: 목록 보기 · 내 위치 버튼(주변 500m 는 왼쪽 메뉴 안)', <MapScreen pins={SEED_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />, ['목록 보기', '내 위치 찾기', '핀 표시 중']],
-  ['PinDetailSheet: 내 위치에서의 실제 거리', <PinDetailSheet pin={SEED_PINS[0]} radiusMeters={300} distanceMeters={321.4} onClose={noop} onDelete={noop} onToast={noop} />, ['내 위치에서 321m']],
+  ['MapScreen: 목록 보기 · 내 위치 버튼(주변 500m 는 왼쪽 메뉴 안)', <MapScreen pins={FIXTURE_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />, ['목록 보기', '내 위치 찾기', '핀 표시 중']],
+  ['PinDetailSheet: 내 위치에서의 실제 거리', <PinDetailSheet pin={FIXTURE_PINS[0]} radiusMeters={300} distanceMeters={321.4} onClose={noop} onDelete={noop} onToast={noop} />, ['내 위치에서 321m']],
   ['GeofenceToast: 한 줄 문구 + 보기 버튼', <GeofenceToast message={nearbyToastMessage(2)} onPress={noop} />, ['반경 500m 안에 2곳 있어요', '보기']],
   ['GeofenceToast: 지도 버튼 이름(읽어 주는 문구)', <GeofenceToast message={nearbyToastMessage(4)} onPress={noop} />, ['반경 500m 알림 보기', 'geofence-toast']],
   // v1.7 — [매장 정보 보기] 가 앱 안 모달(네이버 플레이스 iframe)을 여는지
@@ -282,24 +345,24 @@ const contentCases = [
   ['InAppPlaceModal.web: 새 창 버튼 반투명 다크 필', <InAppPlaceModalWeb pin={SEARCH_PIN} onClose={noop} onToast={noop} />, ['background-color:rgba(255,255,255,0.14)']],
   // v2.0
   ['MapScreen: 공유받은 지도 배너 + 모두 추가', <MapScreen pins={[]} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} sharedPins={SHARED_PINS} onAddSharedPins={noop} onDismissShared={noop} />, ['공유받은 맛집 지도 (2곳)', '내 지도에 모두 추가', '지도에 미리보기로 띄웠어요']],
-  ['MapScreen(v2.17): 왼쪽 하단 지도 도구 버튼', <MapScreen pins={SEED_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />, ['지도 도구 펼치기', '4 / 4 핀 표시 중']],
+  ['MapScreen(v2.17): 왼쪽 하단 지도 도구 버튼', <MapScreen pins={FIXTURE_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />, ['지도 도구 펼치기', '4 / 4 핀 표시 중']],
   // v2.1.3 — 위치를 아직 모를 때의 정직한 안내 배너 (가짜 '뚝섬' 문구 금지)
   // v2.17 — 위치를 모를 때의 안내 배너는 지도를 가리지 않게 **없어지고**, 상단은 분류 칩 한 줄만 남습니다.
-  ['MapScreen(v2.17): 위치 전 — 상단 분류 칩 한 줄', <MapScreen pins={SEED_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />, ['전체', '맛집', '카페']],
+  ['MapScreen(v2.17): 위치 전 — 상단 분류 칩 한 줄', <MapScreen pins={FIXTURE_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />, ['전체', '맛집', '카페']],
   ['PinDetailSheet: 전화 걸기(tel 링크)', <PinDetailSheet pin={{ ...SEARCH_PIN, phone: '0507-1375-1660' }} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />, ['0507-1375-1660', '전화 걸기 0507-1375-1660', '전화']],
   ['PinDetailSheet: 주소 원탭 복사', <PinDetailSheet pin={SEARCH_PIN} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />, ['서울특별시 성동구 연무장7가길 8', '주소 복사', '복사']],
   ['PinDetailSheet: naverPlaceId 있으면 상세 페이지 표기', <PinDetailSheet pin={{ ...SEARCH_PIN, naverPlaceId: '1736095566' }} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />, ['네이버 플레이스 상세']],
   ['PinDetailSheet: 공유받은 핀은 삭제 대신 안내', <PinDetailSheet pin={SHARED_PINS[0]} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} readOnly />, ['공유받은 맛집이에요']],
   // v2.34.0 — 헤더를 잡아 아래로 쓸어내려 닫는 시트 (루트·헤더에 testID 가 그대로 있어야 제스처를 붙일 수 있음)
-  ['PinDetailSheet(v2.34): 시트 루트·헤더 testID', <PinDetailSheet pin={SEED_PINS[0]} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />, ['pin-detail-sheet', 'pin-sheet-header']],
+  ['PinDetailSheet(v2.34): 시트 루트·헤더 testID', <PinDetailSheet pin={FIXTURE_PINS[0]} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />, ['pin-detail-sheet', 'pin-sheet-header']],
   ['InAppPlaceModal.web: placeId 있으면 상세 페이지 직행', <InAppPlaceModalWeb pin={{ ...SEARCH_PIN, naverPlaceId: '1736095566' }} onClose={noop} onToast={noop} />, ['m.place.naver.com/place/1736095566/home']],
   // v2.1 — 계정 · 클라우드 동기화 카드
-  ['ProfileScreen: 계정 카드 + 로그인/회원가입 전환', <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={null} onSignIn={noop} onSignUp={noop} onMagicLink={noop} onOAuth={noop} onSignOut={noop} onSyncNow={noop} />, ['계정 · 클라우드 동기화', '로그인', '회원가입']],
-  ['ProfileScreen: 매직링크 안내', <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={null} onMagicLink={noop} />, ['매직링크']],
-  ['ProfileScreen: 소셜 로그인 3개(카카오·구글·Apple)', <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={null} onOAuth={noop} />, ['카카오', '구글', 'Apple']],
-  ['ProfileScreen(미설정): 기기 안에만 저장 안내', <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured={false} cloudUser={null} />, ['지금은 기기 안에만 저장돼요', 'SUPABASE_URL']],
-  ['ProfileScreen(로그인 후): 이메일·동기화 켜짐·N개', <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={{ id: 'u-1', email: 'andy@example.com' }} cloudPinCount={7} onSyncNow={noop} onSignOut={noop} />, ['andy@example.com', '클라우드 동기화 켜짐', '개 저장됨', '지금 동기화', '로그아웃', '계정 · 클라우드 동기화']],
-  ['ProfileScreen(로그인 후): 동기화 실패 안내', <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={{ id: 'u-1', email: 'a@b.com' }} cloudPinCount={3} cloudMessage="클라우드 저장 실패 · 기기에는 저장돼 있어요" />, ['기기에는 저장돼 있어요']],
+  ['ProfileScreen: 계정 카드 + 로그인/회원가입 전환', <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={null} onSignIn={noop} onSignUp={noop} onMagicLink={noop} onOAuth={noop} onSignOut={noop} onSyncNow={noop} />, ['계정 · 클라우드 동기화', '로그인', '회원가입']],
+  ['ProfileScreen: 매직링크 안내', <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={null} onMagicLink={noop} />, ['매직링크']],
+  ['ProfileScreen: 소셜 로그인 3개(카카오·구글·Apple)', <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={null} onOAuth={noop} />, ['카카오', '구글', 'Apple']],
+  ['ProfileScreen(미설정): 기기 안에만 저장 안내', <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured={false} cloudUser={null} />, ['지금은 기기 안에만 저장돼요', 'SUPABASE_URL']],
+  ['ProfileScreen(로그인 후): 이메일·동기화 켜짐·N개', <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={{ id: 'u-1', email: 'andy@example.com' }} cloudPinCount={7} onSyncNow={noop} onSignOut={noop} />, ['andy@example.com', '클라우드 동기화 켜짐', '개 저장됨', '지금 동기화', '로그아웃', '계정 · 클라우드 동기화']],
+  ['ProfileScreen(로그인 후): 동기화 실패 안내', <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={{ id: 'u-1', email: 'a@b.com' }} cloudPinCount={3} cloudMessage="클라우드 저장 실패 · 기기에는 저장돼 있어요" />, ['기기에는 저장돼 있어요']],
   // v2.1.1 — 클립보드는 사용자가 버튼을 눌렀을 때만 (아이폰 사파리 붙여넣기 팝업 방지)
   // v2.18 — [클립보드에서 붙여넣기] 버튼은 없앴습니다(상훈 님 요청). 링크 입력창 + 추출 흐름만 남습니다.
   ['PasteScreen: 릴스·쇼츠로 찾기 탭 + 링크 입력창', <PasteScreen pinCount={4} isPro={false} onSaved={noop} onSavedMany={noop} onClose={noop} onGoProfile={noop} onToast={noop} />, ['릴스·쇼츠로 찾기', '릴스 · 쇼츠 링크', '장소 추출하기']],
@@ -308,16 +371,16 @@ const contentCases = [
   // v2.2 — 분류 직접 고르기 · 만들기 · 관리
   ['CategoryPicker: 기본 3개 + 내 분류 + [분류 추가]', <CategoryPicker value="아이랑" onChange={noop} categories={['맛집', '카페', '가볼곳', '아이랑']} onAddCategory={noop} label="저장할 분류" hint="고른 분류로 저장해요" />, ['맛집', '카페', '가볼곳', '아이랑', '분류 추가', '저장할 분류', '고른 분류로 저장해요']],
   ['FilterChips: 커스텀 분류가 이어서 + 개수', <FilterChips value="아이랑" onChange={noop} categories={['맛집', '카페', '가볼곳', '아이랑']} counts={{ '전체': 6, '맛집': 3, '아이랑': 1 }} />, ['아이랑 1', '아이랑 필터']],
-  ['MapScreen: 커스텀 분류 칩', <MapScreen pins={SEED_PINS.concat([{ ...SEARCH_PIN, id: 'custom-1', category: '아이랑' }])} categories={['맛집', '카페', '가볼곳', '아이랑']} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} onChangePinCategory={noop} onAddCategory={noop} />, ['아이랑 1']],
+  ['MapScreen: 커스텀 분류 칩', <MapScreen pins={FIXTURE_PINS.concat([{ ...SEARCH_PIN, id: 'custom-1', category: '아이랑' }])} categories={['맛집', '카페', '가볼곳', '아이랑']} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} onChangePinCategory={noop} onAddCategory={noop} />, ['아이랑 1']],
   ['PinDetailSheet: 분류 칩으로 바로 변경', <PinDetailSheet pin={{ ...SEARCH_PIN, category: '아이랑' }} categories={['맛집', '카페', '가볼곳', '아이랑']} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} onChangeCategory={noop} onAddCategory={noop} />, ['누르면 바로 바뀌어요', '분류 추가', '분류 아이랑']],
   ['PinDetailSheet: 공유받은 핀은 분류 변경 없음', <PinDetailSheet pin={SHARED_PINS[0]} categories={['맛집', '카페', '가볼곳', '아이랑']} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} readOnly onChangeCategory={noop} />, ['공유받은 맛집이에요']],
   // v2.18 — 분류 관리는 `분류 관리 ›` 행을 눌러 들어가는 **별도 서브 페이지**입니다.
-  ['ProfileScreen: 분류 관리 서브 페이지(수정·삭제·추가)', <ProfileScreen initialSub="categories" name="이상훈" handle="odol" pins={SEED_PINS.concat([{ ...SEARCH_PIN, id: 'custom-1', category: '아이랑' }])} categories={['맛집', '카페', '가볼곳', '아이랑']} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} onAddCategory={noop} onRenameCategory={noop} onRemoveCategory={noop} />, ['분류 관리', '뒤로', '아이랑', '기본', '수정', '삭제', '새 분류 이름', '핀 1개']],
+  ['ProfileScreen: 분류 관리 서브 페이지(수정·삭제·추가)', <ProfileScreen initialSub="categories" name="이상훈" handle="odol" pins={FIXTURE_PINS.concat([{ ...SEARCH_PIN, id: 'custom-1', category: '아이랑' }])} categories={['맛집', '카페', '가볼곳', '아이랑']} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} onAddCategory={noop} onRenameCategory={noop} onRemoveCategory={noop} />, ['분류 관리', '뒤로', '아이랑', '기본', '수정', '삭제', '새 분류 이름', '핀 1개']],
   // v2.5 — 🔍 검색 · 📋 목록 보기
-  ['MapScreen: 헤더 🔍 돋보기(지도 위 검색창은 없음)', <MapScreen pins={SEED_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} header={{ onPressSearch: noop, onPressAlerts: noop, onPressMenu: noop }} />, ['장소 검색', '알림 모음', '메뉴', '맛집']],
-  ['MapScreen: [목록 보기] 버튼', <MapScreen pins={SEED_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />, ['목록 보기']],
-  ['PinListView: 가까운 순 + 거리 + 분류 색 점', <PinListView pins={SEED_PINS} categories={['맛집', '카페', '가볼곳', '아이랑']} filter="전체" myCoords={{ lat: 37.5828, lng: 126.7141 }} onSelectPin={noop} />, ['가까운 순', '성수동 소금빵집', '맛집']],
-  ['PinListView: 내 위치 없으면 최신순', <PinListView pins={SEED_PINS} filter="전체" myCoords={null} onSelectPin={noop} />, ['최신순']],
+  ['MapScreen: 헤더 🔍 돋보기(지도 위 검색창은 없음)', <MapScreen pins={FIXTURE_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} header={{ onPressSearch: noop, onPressAlerts: noop, onPressMenu: noop }} />, ['장소 검색', '알림 모음', '메뉴', '맛집']],
+  ['MapScreen: [목록 보기] 버튼', <MapScreen pins={FIXTURE_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />, ['목록 보기']],
+  ['PinListView: 가까운 순 + 거리 + 분류 색 점', <PinListView pins={FIXTURE_PINS} categories={['맛집', '카페', '가볼곳', '아이랑']} filter="전체" myCoords={{ lat: 37.5828, lng: 126.7141 }} onSelectPin={noop} />, ['가까운 순', '성수동 소금빵집', '맛집']],
+  ['PinListView: 내 위치 없으면 최신순', <PinListView pins={FIXTURE_PINS} filter="전체" myCoords={null} onSelectPin={noop} />, ['최신순']],
   ['PinListView: 검색 결과 없음 안내', <PinListView pins={[]} query="없는가게" filter="전체" myCoords={null} onSelectPin={noop} onClearQuery={noop} />, ['검색 결과가 없어요', '검색어 지우기']],
   ['PinListView: 핀 없음 안내', <PinListView pins={[]} filter="전체" myCoords={null} onSelectPin={noop} onGoPaste={noop} />, ['아직 저장한 핀이 없어요', '링크 붙여넣으러 가기']],
   // v2.6 — 검색 결과 2곳 이상 → 지도 위 결과 목록
@@ -327,7 +390,7 @@ const contentCases = [
   ['MapSearchBar: 알약(아이콘·안내문구·✕)', <MapSearchBar value="한성" onChange={noop} onClear={noop} />, ['map-search-bar', 'map-search-input', '검색어 지우기', '한성']],
   ['MapSearchPanel: 내 핀 결과 + [전체 N곳] + 새 장소 찾기', <MapSearchPanel pins={SEARCH_PINS.slice(0, 2)} query="한성" categories={['맛집', '카페']} myCoords={{ lat: 37.5828, lng: 126.7141 }} onOpenPin={noop} onShowAll={noop} onSearchNewPlace={noop} />, ['‘한성’ 검색 · 2곳', '한성치킨', '가게명으로 찾아 등록하기', 'map-search-new-place']],
   ['MapSearchPanel: 내 핀 0곳이어도 새 장소 찾기 버튼', <MapSearchPanel pins={[]} query="없는가게" onOpenPin={noop} onSearchNewPlace={noop} />, [MAP_SEARCH_EMPTY_HINT, '가게명으로 찾아 등록하기']],
-  ['MapScreen(v2.35): 지도 상단 통합 검색창이 분류 칩 위에', <MapScreen pins={SEED_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} onSearchNewPlace={noop} />, ['map-search-input', MAP_SEARCH_PLACEHOLDER, '전체', '맛집']],
+  ['MapScreen(v2.35): 지도 상단 통합 검색창이 분류 칩 위에', <MapScreen pins={FIXTURE_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} onSearchNewPlace={noop} />, ['map-search-input', MAP_SEARCH_PLACEHOLDER, '전체', '맛집']],
 ];
 
 for (const [label, element, needles] of contentCases) {
@@ -345,7 +408,7 @@ for (const [label, element, needles] of contentCases) {
 // ── v2.1.3: 위치를 모를 때의 배너는 사실만 ─────────────────────
 // (사용자 제보: 소래포구에 있는데 "반경 300m 앞 · 뚝섬 카페" 가 떴습니다)
 const noLocationHtml = renderToString(
-  <MapScreen pins={SEED_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />
+  <MapScreen pins={FIXTURE_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />
 );
 const fakeBannerChecks = [
   ['MapScreen(위치 전): "반경 300m 앞" 가짜 배너 없음', noLocationHtml.indexOf('반경 300m 앞') < 0],
@@ -749,7 +812,7 @@ const urlChecks = [
   ['원본 주소 표기: https://www. 제거', shortUrlForDisplay('https://www.instagram.com/reel/C6aRaCafe9/') === 'instagram.com/reel/C6aRaCafe9'],
   ['원본 주소 표기: youtu.be 유지', shortUrlForDisplay('https://youtu.be/abc123') === 'youtu.be/abc123'],
   ['원본 주소 표기: 빈 값은 빈 문자열', shortUrlForDisplay('') === '' && shortUrlForDisplay(null) === ''],
-  ['원본 주소 표기: 데이터는 그대로(표시만 짧게)', SEED_PINS[0].sourceUrl.startsWith('https://')],
+  ['원본 주소 표기: 데이터는 그대로(표시만 짧게)', FIXTURE_PINS[0].sourceUrl.startsWith('https://')],
 ];
 for (const [label, ok] of urlChecks) {
   if (ok) console.log('OK   ' + label);
@@ -820,7 +883,7 @@ const v213Checks = [
   ['내 정보 탭: 통합 계정 카드가 맨 위', 
     (() => {
       const html = renderToString(
-        <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={null} cloudPinCount={0} onSignIn={noop} onSignUp={noop} onMagicLink={noop} onOAuth={noop} onSignOut={noop} onSyncNow={noop} />
+        <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} cloudConfigured cloudUser={null} cloudPinCount={0} onSignIn={noop} onSignUp={noop} onMagicLink={noop} onOAuth={noop} onSignOut={noop} onSyncNow={noop} />
       );
       const at = html.indexOf('계정 · 클라우드 동기화');
       return (
@@ -943,7 +1006,13 @@ const brandChecks = [
   ['브랜드: src·App.js 에 ReelPin/Reelpin 표기 0건', brandOffenders.length === 0, brandOffenders.map((f) => path.relative(process.cwd(), f)).join(' ')],
   // v2.18 — 저장 화면 헤더는 🔍 장소 검색과 같은 OverlayHeader(제목 '저장')를 씁니다.
   ['브랜드: 저장 화면 헤더는 OverlayHeader(저장) · ReelPin 0건', pasteSource.indexOf('<OverlayHeader') > 0 && pasteBrandHtml.indexOf('ReelPin') < 0],
-  ['브랜드: 스플래시 로고 Reelspin', appSource.indexOf('splashTitle}>Reelspin<') > 0],
+  // v2.45 — 첫 화면은 **전체화면 그림 한 장**(assets/splash.png — 핀 + Reelspin 워드마크).
+  //   작은 사각형 로고 박스(splashPin/splashTitle)는 없어졌습니다.
+  ['브랜드: 스플래시 = 전체화면 그림(핀 + Reelspin)',
+    appSource.indexOf("require('./assets/splash.png')") > 0 &&
+      fs.existsSync(path.join(process.cwd(), 'assets/splash.png')) &&
+      appSource.indexOf('splashPin') < 0,
+    'assets/splash.png'],
   ['브랜드: 앱 이름(app.json)·PWA 이름은 릴스핀', expoConfig.name === '릴스핀' && manifest.short_name === '릴스핀' && PWA_APP_TITLE === '릴스핀', expoConfig.name + ' / ' + manifest.short_name],
   ['브랜드: 기술 식별자는 그대로 (스킴·번들 ID·저장 키·배포 주소)',
     expoConfig.scheme === 'reelpin' && expoConfig.ios.bundleIdentifier === 'com.odol.reelpin' &&
@@ -984,7 +1053,7 @@ const readOnlyPinHtml = renderToString(
 const listVisitHtml = stripSpaces(
   renderToString(
     <PinListView
-      pins={[VISIT_PIN, SEED_PINS[0]]}
+      pins={[VISIT_PIN, FIXTURE_PINS[0]]}
       categories={['맛집', '카페', '가볼곳']}
       filter="전체"
       counts={{ '전체': 2 }}
@@ -1002,7 +1071,7 @@ const paste12Html = renderToString(
   <PasteScreen pinCount={12} onSaved={noop} onClose={noop} onToast={noop} />
 );
 const profile12Html = renderToString(
-  <ProfileScreen name="이상훈" handle="odol" pins={new Array(12).fill(0).map((_, i) => ({ ...SEED_PINS[i % 4], id: 'p12-' + i }))} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} />
+  <ProfileScreen name="이상훈" handle="odol" pins={new Array(12).fill(0).map((_, i) => ({ ...FIXTURE_PINS[i % 4], id: 'p12-' + i }))} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} />
 );
 const v210Checks = [
   ['한도: App 이 무료 10개 한도에 기대지 않음', appSource.indexOf('FREE_PIN_LIMIT') < 0 && appSource.indexOf('planPinAddition') > 0],
@@ -1533,7 +1602,7 @@ const menuSignedHtml216 = renderToString(
   />
 );
 const mapHtml216 = renderToString(
-  <MapScreen pins={SEED_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />
+  <MapScreen pins={FIXTURE_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />
 );
 
 const recNear216 = recommendPlaces(PIN_216, ORIGIN_216);
@@ -1733,8 +1802,8 @@ const themeSource2171 = fs.readFileSync(path.join(process.cwd(), 'src/theme.js')
 const mapSelectedHtml2171 = stripSpaces(
   renderToString(
     <MapScreen
-      pins={SEED_PINS}
-      selectedPinId={SEED_PINS[0].id}
+      pins={FIXTURE_PINS}
+      selectedPinId={FIXTURE_PINS[0].id}
       onSelectPin={noop}
       radiusMeters={500}
       onGoPaste={noop}
@@ -1808,13 +1877,13 @@ const pasteSource218 = fs.readFileSync(path.join(process.cwd(), 'src/screens/Pas
 const appSource218 = fs.readFileSync(path.join(process.cwd(), 'App.js'), 'utf8');
 const tabBarHtml218 = renderToString(<TabBar active="paste" onChange={noop} />);
 const radiusHtml218 = renderToString(
-  <ProfileScreen initialSub="radius" name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} />
+  <ProfileScreen initialSub="radius" name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} />
 );
 const aboutHtml218 = renderToString(
-  <ProfileScreen initialSub="about" name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} />
+  <ProfileScreen initialSub="about" name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} />
 );
 const profileHtml218 = renderToString(
-  <ProfileScreen name="이상훈" handle="odol" pins={SEED_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} />
+  <ProfileScreen name="이상훈" handle="odol" pins={FIXTURE_PINS} radiusMeters={300} onChangeRadius={noop} isPro={false} onStartPro={noop} onGoPaste={noop} onToast={noop} />
 );
 
 const v218Checks = [
@@ -2410,7 +2479,7 @@ const identitySigned2201 = profileIdentity({
 const identityEmail2201 = profileIdentity({ id: 'u-2', email: 'andy.lee@example.com' });
 const guestProfileHtml2201 = renderToString(
   <ProfileScreen
-    pins={SEED_PINS}
+    pins={FIXTURE_PINS}
     categories={['맛집', '카페', '가볼곳']}
     radiusMeters={300}
     onChangeRadius={noop}
@@ -2536,7 +2605,7 @@ const clusterSource2202 = fs.readFileSync(path.join(process.cwd(), 'src/utils/cl
 const overlayHtml2202 = renderToString(
   <SearchOverlayModal
     visible
-    pins={SEED_PINS}
+    pins={FIXTURE_PINS}
     onClose={noop}
     onOpenPin={noop}
     onGoPasteSearch={noop}
@@ -2704,7 +2773,7 @@ const mapSource224 = fs.readFileSync(path.join(process.cwd(), 'src/screens/MapSc
 const listSource224 = fs.readFileSync(path.join(process.cwd(), 'src/components/PinListView.js'), 'utf8');
 const listHtml224 = renderToString(
   <PinListView
-    pins={SEED_PINS}
+    pins={FIXTURE_PINS}
     categories={['맛집', '카페', '가볼곳', '아이랑']}
     filter="전체"
     myCoords={{ lat: 37.5828, lng: 126.7141 }}
@@ -3804,13 +3873,13 @@ const panelSource235 = fs.readFileSync(path.join(process.cwd(), 'src/components/
 const resultsSource235 = fs.readFileSync(path.join(process.cwd(), 'src/components/PinSearchResults.js'), 'utf8');
 const mapHtml235 = stripSpaces(
   renderToString(
-    <MapScreen pins={SEED_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} onSearchNewPlace={noop} />
+    <MapScreen pins={FIXTURE_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} onSearchNewPlace={noop} />
   )
 );
 
 // v2.37.0 — 레이어 팝업 상단 그립 막대: 실제 렌더에서 맨 위에 그려지는지
 const layerSource2361 = fs.readFileSync(path.join(process.cwd(), 'src/components/LayerSheet.js'), 'utf8');
-const layerHtml2361 = renderToString(<MenuDrawerModal visible pins={SEED_PINS} onClose={noop} />);
+const layerHtml2361 = renderToString(<MenuDrawerModal visible pins={FIXTURE_PINS} onClose={noop} />);
 const alertHtml2361 = renderToString(
   <AlertInbox visible pins={ALERT_PINS} myCoords={ALERT_ORIGIN} onClose={noop} onOpenPin={noop} />
 );
@@ -3821,7 +3890,7 @@ const profileColorHtml = renderToString(
     initialSub="categories"
     name="이상훈"
     handle="odol"
-    pins={SEED_PINS.concat([{ ...SEARCH_PIN, id: 'custom-1', category: '아이랑' }])}
+    pins={FIXTURE_PINS.concat([{ ...SEARCH_PIN, id: 'custom-1', category: '아이랑' }])}
     categories={['맛집', '카페', '가볼곳', '아이랑']}
     radiusMeters={300}
     onChangeRadius={noop}

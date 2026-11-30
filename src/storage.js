@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { SEED_PINS, stripSeedPins } from './data/seedPins';
+import { stripSamplePins } from './utils/pins';
 import { normalizeCollections } from './utils/collections';
 import { normalizeCategoryColors } from './utils/categories';
 
@@ -19,17 +19,15 @@ const OWNER_KEY = 'reelpin.owner.v1';
 /**
  * 저장된 핀 목록을 읽습니다.
  *
- * v2.44 — 처음 실행이면 **샘플 4곳을 화면 예시로만** 돌려주고 **저장하지 않습니다**.
- *   (예전에는 저장해서 로그인하면 클라우드까지 올라갔습니다 — 가짜 주소가 내 핀이 됨)
- *   · 예전 버전이 저장해 둔 샘플(`seed-`)도 읽을 때 걸러 냅니다.
- *   · 핀이 하나라도 진짜로 저장되면 그때부터는 저장값만 읽으므로 샘플은 자연히 사라집니다.
+ * v2.45 — **처음 실행이면 빈 목록([])** 입니다. (샘플 핀을 더 이상 만들지 않습니다)
+ *   · 예전 버전이 저장해 둔 예시 핀(`seed-…`)은 읽을 때 걸러 냅니다.
  */
 export async function loadPins() {
   try {
     const raw = await AsyncStorage.getItem(PINS_KEY);
-    if (raw == null) return SEED_PINS;
+    if (raw == null) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? stripSeedPins(parsed) : [];
+    return Array.isArray(parsed) ? stripSamplePins(parsed) : [];
   } catch (e) {
     return [];
   }

@@ -67,7 +67,8 @@ async function runSuite({ name, entry, out, format, alias }) {
     format,
     alias,
     // v2.40.0 — assets/fonts/*.otf 는 Metro 가 묶는 자산이라 node 테스트에서는 파일 경로로만 처리
-    loader: { '.js': 'jsx', '.otf': 'file' },
+    // v2.45 — .png 도 Metro 자산과 같이 파일 경로로 처리 (첫 화면 전체화면 스플래시 그림)
+    loader: { '.js': 'jsx', '.otf': 'file', '.png': 'file', '.jpg': 'file' },
     logLevel: 'silent',
   });
   console.log('\n── ' + name + ' ──');

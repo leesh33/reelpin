@@ -294,7 +294,6 @@ const profile = read('src/screens/ProfileScreen.js');
 const map = read('src/screens/MapScreen.js');
 const list = read('src/components/PinListView.js');
 const sheet = read('src/components/PinDetailSheet.js');
-const seed = read('src/data/seedPins.js');
 
 check('배선: App 이 한도 없이 추가 (planPinAddition)', app.indexOf('planPinAddition') > 0 && app.indexOf('FREE_PIN_LIMIT') < 0);
 check('배선: App 이 방문·메모 핸들러를 지도에 넘김', app.indexOf('onTogglePinVisited={handleTogglePinVisited}') > 0 && app.indexOf('onChangePinMemo={handleSavePinMemo}') > 0);
@@ -312,7 +311,7 @@ check(
 check('배선: 목록 행에 방문 배지 + 메모 미리보기', list.indexOf('✓ 방문완료') > 0 && list.indexOf('pin-memo-preview-') > 0);
 check('배선: 상세 시트에 가봤어요 토글 + 메모 입력', sheet.indexOf('pin-visited-toggle') > 0 && sheet.indexOf('pin-memo-input') > 0);
 check('배선: 저장 화면에 선택 메모 입력', paste.indexOf('paste-memo-input') > 0);
-check('배선: seedPins 의 한도 값은 무제한', /FREE_PIN_LIMIT\s*=\s*Infinity/.test(seed));
+check('배선: 핀 개수 한도·예시 핀 파일이 사라졌다', fs.existsSync(path.join(root, 'src/data/seedPins.js')) === false && read('src/utils/pins.js').indexOf('FREE_PIN_LIMIT') < 0);
 check(
   'v2.20.1 배선: 지도 마커에 방문 체크 원형 배지 없음 (초록 텍스트 라벨만)',
   read('src/components/RealMapView.web.js').indexOf('pinVisitedBadgeHtml') < 0 &&
