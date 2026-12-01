@@ -250,7 +250,7 @@ check('레이아웃: 목록 라벨은 줄이지 않고 값만 말줄임 (라벨�
   modalSrc.indexOf('rowLabel: { flexShrink: 0') > 0 && modalSrc.indexOf('rowValue: { flex: 1, minWidth: 0') > 0);
 check('레이아웃: 2단계 계정은 자기 줄에서 말줄임 (상자 밖으로 넘치지 않음)',
   modalSrc.indexOf('warnAccount') > 0 && modalSrc.indexOf('testID="delete-account-final-email"') > 0);
-check('배선: 버전도 함께 올렸다 (앱 정보 = 2.40.0)', APP_INFO_VERSION === '릴스핀 v2.40.0', APP_INFO_VERSION);
+check('배선: 버전도 함께 올렸다 (앱 정보 = 2.40.1)', APP_INFO_VERSION === '릴스핀 v2.40.1', APP_INFO_VERSION);
 
   await cloudChecks();
 

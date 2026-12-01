@@ -103,8 +103,8 @@ check('app.json: 마이크 권한 없음 (5.1.1 반려 사유 · expo-image-pick
 check('app.json: 권한 문구에 Expo 기본 영문 플레이스홀더(Allow …) 없음',
   Object.keys(plist).every((k) => String(plist[k]).indexOf('Allow ') < 0),
   Object.keys(plist).filter((k) => String(plist[k]).indexOf('Allow ') >= 0).join(','));
-check('app.json: 버전 2.40.0 · 빌드 번호 올림(23) · Android versionCode 18',
-  app.version === '2.40.0' && String(app.ios.buildNumber) === '23' && app.android.versionCode === 18,
+check('app.json: 버전 2.40.1 · 빌드 번호 올림(24) · Android versionCode 18',
+  app.version === '2.40.1' && String(app.ios.buildNumber) === '24' && app.android.versionCode === 18,
   app.version + ' / ' + app.ios.buildNumber + ' / ' + app.android.versionCode);
 
 // ── 4. 로더 · AppText ───────────────────────────────────────

@@ -565,7 +565,7 @@ export const SUB_PAGES = {
 /** v2.40.0 — 회원탈퇴처럼 되돌릴 수 없는 행의 색 */
 const DANGER = '#B91C1C';
 
-export const APP_INFO_VERSION = '릴스핀 v2.40.0';
+export const APP_INFO_VERSION = '릴스핀 v2.40.1';
 export const APP_INFO_BUNDLE = 'com.odol.reelpin';
 
 /**

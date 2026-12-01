@@ -2,7 +2,7 @@
   "expo": {
     "name": "릴스핀",
     "slug": "reelpin",
-    "version": "2.40.0",
+    "version": "2.40.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "reelpin",
@@ -57,7 +57,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.odol.reelpin",
-      "buildNumber": "23",
+      "buildNumber": "24",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "저장한 맛집 근처에 도착했을 때 알려드리기 위해 현재 위치를 사용합니다.",
         "NSCameraUsageDescription": "릴스·쇼츠 화면이나 가게 사진을 찍어 저장할 장소를 찾기 위해 카메라를 사용합니다.",
