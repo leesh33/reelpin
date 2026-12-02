@@ -543,7 +543,15 @@ export default function PasteScreen({
     .join(' · ');
 
   return (
-    <View style={styles.root}>
+    /* v2.46 — 저장 화면의 스크롤 영역을 **플로팅 탭바 위에서 끝냅니다.**
+       (바사팔 테스터 onelee · 갤럭시 A90 5G/Android 12 · 2.40.0)
+       "저장 버튼 가운데를 하단 지도·＋·컬렉션 메뉴 바가 덮어서 가운데를 누르면 반응이 없고
+        버튼 왼쪽을 눌러야 저장된다" — 스크롤 내용이 탭바 **아래로 지나가서**, 저장 버튼이
+       탭바 높이(54px)에 들어오는 순간 가운데·오른쪽 탭은 탭바(＋/지도)가 받아 갔습니다.
+       (탭바 알약은 화면 가운데 190px 라 저장 버튼 가운데를 정확히 덮습니다)
+       내용 끝 여백만 늘리면 스크롤 위치에 따라 여전히 지나가므로, 스크롤 영역 자체를
+       탭바 위(66px + 안전 영역)에서 잘라 어떤 스크롤 위치에서도 겹치지 않게 합니다. */
+    <View style={[styles.root, { paddingBottom: tabBar.floatTop + bottomLift }]}>
       {/* 헤더 — v2.18: 저장 화면은 🔍 장소 검색(SearchOverlayModal)과 **같은 다크 차콜 헤더**를 씁니다.
           (OverlayHeader 한 컴포넌트 → 색·높이·✕ 버튼이 어긋날 수 없습니다. 풀페이지 모달 형태는 그대로.) */}
       <OverlayHeader

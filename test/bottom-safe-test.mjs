@@ -103,6 +103,11 @@ check(
     profileSource.indexOf('paddingBottom: 32 + tabBar.floatTop + bottomLift') > 0
 );
 check(
+  'B 저장: 스크롤 영역이 플로팅 탭바 위에서 끝난다 — 저장 버튼이 탭바에 가리지 않음',
+  pasteSource.indexOf('paddingBottom: tabBar.floatTop + bottomLift') > 0 &&
+    /<View style=\{\[styles\.root, \{ paddingBottom: tabBar\.floatTop \+ bottomLift \}\]\}>/.test(pasteSource)
+);
+check(
   'C 값이 0 이면 아무것도 덧붙이지 않는다 (조건부 스타일)',
   safeAreaSource.indexOf('return bottom > 0 ? bottom : 0;') > 0 &&
     tabBarSource.indexOf('bottomLift = 0') > 0 &&
