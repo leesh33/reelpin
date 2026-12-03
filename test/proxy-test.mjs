@@ -316,6 +316,70 @@ handler = (url) => {
 const g503 = await extractPlaces('https://youtube.com/shorts/LPLE_SH2b9U');
 check('web/gemini 미설정(503): 앱은 그대로 오프라인 폴백', String(g503.usedAdapter).indexOf('offline') === 0 && g503.ok === true, g503.usedAdapter);
 
+// ── 7-2. v2.46 — 실제 제보(2026-12-03): 쇼츠 “갈치를 좋아합니다.” → `바른갈치` ──
+//   제목·설명글에는 상호가 없고 `#갈치조림` 만 있습니다. 예전에는 `제주 갈치조림` 이
+//   **상호 근거**로 판정돼 지도 1위 `제주오성 순살갈치조림`(서귀포)이 ‘확인됨’으로 올라갔고,
+//   AI 영상 분석은 아예 불리지도 않았습니다.
+const JEJU_GALCHI_DOCS = [
+  { ...KAKAO_DOC, id: 'j1', place_name: '제주오성 순살갈치조림', address_name: '제주특별자치도 서귀포시 색달동 2507-1', road_address_name: '제주특별자치도 서귀포시 중문관광로 27' },
+  { ...KAKAO_DOC, id: 'j2', place_name: '색달식당 순살갈치조림 서귀포본점', address_name: '제주특별자치도 서귀포시 하예동 350', road_address_name: '제주특별자치도 서귀포시 예래로 255-18' },
+  { ...KAKAO_DOC, id: 'j3', place_name: '성산 갈치조림 순덕이네', address_name: '제주특별자치도 서귀포시 성산읍 온평리 1664', road_address_name: '제주특별자치도 서귀포시 성산읍 온평서로 48' },
+];
+const BAREUN_GALCHI_DOC = {
+  ...KAKAO_DOC,
+  id: 'bareun-galchi',
+  place_name: '바른갈치 제주공항본점',
+  category_name: '음식점 > 한식 > 해물,생선',
+  address_name: '제주특별자치도 제주시 용담이동 2747-6',
+  road_address_name: '제주특별자치도 제주시 월성로 26',
+  y: '33.50202',
+  x: '126.50493',
+};
+calls = [];
+handler = (url) => {
+  const u = String(url);
+  if (u.indexOf('/api/youtube') === 0) {
+    return jsonRes({
+      title: '갈치를 좋아합니다.',
+      description: '#제주도 #제주도여행 #갈치조림 #제주맛집 #제주공항맛집 #미니로운생활',
+      comments: '제주 맛집 모음\n1. 제주시\n산방식당 / 밀면, 수육\n바다사랑채 / 갈치조림',
+      thumbnail: '',
+      channelId: 'UCy84pu9zehcKYZ40jU595aA',
+      channelTitle: '미니로운생활',
+    });
+  }
+  if (u.indexOf('https://www.youtube.com/oembed') === 0) return errRes(404);
+  if (u === '/api/gemini') {
+    return jsonRes({ storeName: '바른갈치', area: '제주', menu: '갈치조림, 전복버터구이', category: '맛집', places: [] });
+  }
+  if (u.indexOf('/api/kakao-local') === 0) {
+    const q = decodeURIComponent(u.split('query=')[1].split('&')[0]);
+    if (q.indexOf('제주 갈치조림') >= 0) return jsonRes({ documents: JEJU_GALCHI_DOCS });
+    if (q.indexOf('바른갈치') >= 0) return jsonRes({ documents: [BAREUN_GALCHI_DOC] });
+    return jsonRes({ documents: [] });
+  }
+  if (u.indexOf('/api/naver-local') === 0) return jsonRes({ items: [] });
+  return jsonRes({ items: [], documents: [], places: [] });
+};
+const galchi = await extractPlaces('https://youtube.com/shorts/OoTifH1gTG0?si=DFARxBALF2oVx7EK');
+const galchiUrls = calls.map((c) => c.url);
+check(
+  'v2.46 갈치 제보: 메뉴 검색어(제주 갈치조림)로 지도 1위를 믿지 않음',
+  galchi.matchStatus !== 'verified' && !(galchi.candidates || []).some((c) => String(c.name).indexOf('제주오성') >= 0),
+  galchi.matchStatus + ' / ' + JSON.stringify((galchi.candidates || []).map((c) => c.name))
+);
+check('v2.46 갈치 제보: AI 영상 분석을 부름', galchiUrls.indexOf('/api/gemini') >= 0, galchiUrls.join(' | '));
+check(
+  'v2.46 갈치 제보: 영상 속 실제 가게(바른갈치 제주공항본점)를 찾음',
+  galchi.matchStatus === 'gemini' && (galchi.candidates[0] || {}).name === '바른갈치 제주공항본점',
+  galchi.matchStatus + ' / ' + JSON.stringify((galchi.candidates || []).map((c) => c.name))
+);
+check(
+  'v2.46 갈치 제보: 찾은 상호로 다시 조회(제주 바른갈치)',
+  galchiUrls.some((u) => u.indexOf('/api/kakao-local') === 0 && decodeURIComponent(u).indexOf('바른갈치') > 0),
+  galchiUrls.join(' | ')
+);
+
 // ── 8. 직접 검색('가게명으로 찾기')도 웹에서 동작 ────────────
 handler = (url) => {
   if (url.indexOf('/api/kakao-local') === 0) return jsonRes({ documents: [KAKAO_DOC] });

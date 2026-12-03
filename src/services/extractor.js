@@ -32,6 +32,8 @@
  */
 import { Platform } from 'react-native';
 import { extractNaverPlaceId, isShortLinkUrl, naverPlaceDetailUrl } from '../utils/links';
+// v2.46 — 네이티브(iOS·Android)도 서버 프록시를 **절대 주소**로 부를 수 있게 (Gemini 영상 분석)
+import { apiUrl } from '../utils/apiOrigin';
 // v2.20 — 저장 화면 `한줄 메모` 초안 (AI·설명글 키워드, 확인된 값만)
 import { memoDraftFromText, memoDraftOfParts, mergeMemoDrafts } from '../utils/memoDraft';
 // v2.34.0 — 가게명 찾기 결과를 **이름 정확도 → 내 위치에서 가까운 순**으로 정렬 (상훈 님 요청)
@@ -625,6 +627,14 @@ export async function fetchYouTubeProxy(parsed, options = {}) {
 export const GEMINI_PROXY_TIMEOUT_MS = 59000;
 
 /**
+ * v2.46 — `/api/gemini` 주소. 웹은 같은 출처 상대 경로, 네이티브는 배포 서버 절대 주소.
+ *   (네이티브에서 상대 경로 `fetch('/api/...')` 는 곧바로 실패합니다)
+ */
+export function geminiProxyUrl(web = isWebPlatform()) {
+  return web ? API_PROXY.gemini : apiUrl(API_PROXY.gemini);
+}
+
+/**
  * `/api/gemini` 로 영상을 보내 가게명·지역·메뉴를 받아 옵니다.
  * @returns {Promise<{storeName:string, area:string, menu:string, category:string,
  *                    places:Array<{name:string, area:string, menu:string}>, source:string}|null>}
@@ -659,8 +669,12 @@ export async function fetchGeminiAnalysis(parsed, meta, options = {}) {
   if (!parsed || parsed.platform !== 'youtube') return null;
   const videoUrl = youtubeWatchUrlOf(parsed);
   if (!videoUrl) return null;
-  // 키가 브라우저 번들에 없으므로 서버 프록시가 있는 웹에서만 시도합니다.
-  if (!isWebPlatform()) return null;
+  // v2.46 — Gemini 키는 여전히 서버에만 있습니다. 앱은 우리 서버(`/api/gemini`)만 부릅니다.
+  //   · 웹      … 같은 출처 상대 경로
+  //   · 네이티브 … 배포 서버 절대 주소(iOS·Android 에는 같은 출처가 없음)
+  //   (v2.9~v2.44 는 웹 전용이어서, 앱에서는 영상 속 상호를 읽을 길이 없었습니다 — 2026-12-03)
+  const endpoint = geminiProxyUrl();
+  if (!endpoint) return null;
   const timeoutMs =
     options.timeoutMs == null
       ? GEMINI_PROXY_TIMEOUT_MS
@@ -671,7 +685,7 @@ export async function fetchGeminiAnalysis(parsed, meta, options = {}) {
     description: String((meta && meta.description) || '').slice(0, 1800),
   };
   const res = await fetchWithTimeout(
-    API_PROXY.gemini,
+    endpoint,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1985,13 +1999,50 @@ export const MENU_WORDS = [
 ];
 const MENU_WORD_SET = new Set(MENU_WORDS);
 
+/**
+ * v2.46 — **"재료 + 조리법" 요리 이름**. 목록에 없는 생선·해산물 요리를 잡아냅니다.
+ *
+ *   실제 사례(2026-12-03 상훈 님 제보): 쇼츠 “갈치를 좋아합니다.” 의 설명글 해시태그
+ *   `#갈치조림` 이 검색어 `제주 갈치조림` 이 되었는데, `갈치조림` 이 메뉴 목록에 없어
+ *   **상호 근거(store)** 로 판정됐습니다. 그래서 지도 1위 `제주오성 순살갈치조림`(서귀포)이
+ *   ‘확인된 가게’로 저장 화면에 올랐고, 영상 속 실제 가게(`바른갈치`, 제주공항 앞)를 읽는
+ *   AI 영상 분석 단계까지 가지 못했습니다.
+ *
+ *   규칙: `갈치`·`고등어` 같은 **재료** 뒤에 `조림`·`구이`·`찜` 같은 **조리법**이 붙으면
+ *   그 낱말은 메뉴입니다(상호가 아님). 브랜드가 붙은 이름(`하르방밀면`·`명동칼국수`·`순살갈치조림`)은
+ *   재료로 시작하지 않으므로 그대로 상호로 남습니다.
+ */
+const DISH_INGREDIENTS = [
+  // 생선·해산물
+  '갈치', '고등어', '삼치', '조기', '코다리', '임연수', '가자미', '서대', '병어', '숭어',
+  '농어', '우럭', '광어', '도미', '참돔', '방어', '부시리', '참치', '연어', '장어', '붕어',
+  '메기', '문어', '낙지', '주꾸미', '쭈꾸미', '오징어', '전복', '조개', '해물', '굴', '새우',
+  '대게', '꽃게', '킹크랩', '랍스터', '홍어', '복어', '아귀', '민어', '감성돔', '돌돔', '활어',
+  // 고기
+  '닭', '오리', '돼지', '소고기', '한우', '양고기', '갈비', '삼겹살', '목살', '항정살',
+  '차돌박이', '곱창', '대창', '막창', '족발', '보쌈', '능이', '버섯',
+];
+const DISH_SUFFIXES = ['조림', '구이', '찜', '볶음', '무침', '탕', '전골', '회', '국', '덮밥'];
+/** 재료와 조리법 사이에 붙는 수식어 (`전복버터구이` · `갈치양념조림`) */
+const DISH_MODIFIERS = ['순살', '통', '생', '양념', '간장', '고추장', '버터', '숯불', '석쇠', '직화', '매콤', '매운', '한방'];
+const DISH_COMPOUND_RE = new RegExp(
+  '^(?:' +
+    DISH_INGREDIENTS.join('|') +
+    ')(?:' +
+    DISH_MODIFIERS.join('|') +
+    ')?(?:' +
+    DISH_SUFFIXES.join('|') +
+    ')$'
+);
+
 /** 토큰이 메뉴·음식 이름인가 */
 export function isMenuWord(token) {
   const t = String(token || '').trim();
   if (!t) return false;
   if (MENU_WORD_SET.has(t)) return true;
+  if (DISH_COMPOUND_RE.test(t)) return true;
   const stripped = stripTokenSuffixes(stripParticles(t));
-  return Boolean(stripped) && MENU_WORD_SET.has(stripped);
+  return Boolean(stripped) && (MENU_WORD_SET.has(stripped) || DISH_COMPOUND_RE.test(stripped));
 }
 
 /** 카테고리 단어는 지우지 않고 '지역 + 카테고리' 검색어 재료로 씁니다. */
@@ -4991,9 +5042,10 @@ export async function extractPlaces(rawInput, options = {}) {
   //   · 유튜브 쇼츠만 대상입니다. (인스타·틱톡은 영상 접근이 막혀 있어 프록시도 빈 결과)
   //   · 위 2-A 에서 상호가 맞은 후보를 찾았으면 이미 반환되었습니다(0.5~1초).
   //     즉 “가평 닭볶음탕”·“솥뚜껑” 처럼 **가게를 특정하지 못한 검색어**만 여기까지 옵니다.
-  //   · 웹(프록시)에서만 호출합니다. 네이티브는 키가 번들에 없어 건너뜁니다.
+  //   · v2.46 — 웹은 같은 출처 `/api/gemini`, 네이티브는 배포 서버 절대 주소로 부릅니다.
+  //     (키는 그대로 서버에만 — 앱 번들에는 없음. 예전에는 ‘웹 전용’이라 앱에서 영상 속 상호를 읽지 못했습니다)
   let gemini = null;
-  if (options.gemini !== false && parsed.platform === 'youtube' && isWebPlatform()) {
+  if (options.gemini !== false && parsed.platform === 'youtube') {
     if (typeof options.onStage === 'function') {
       try {
         options.onStage(3); // 화면 진행 문구를 'AI 영상 분석' 단계로

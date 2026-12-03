@@ -499,21 +499,49 @@ await extractPlaces(PRESETS[0].url, {
 const sentQuery = decodeURIComponent(calls[0].url.split('query=')[1].split('&')[0]);
 check('query: hashtag/emoji/link stripped', sentQuery === '성수 소금빵', sentQuery);
 
-// 3-12. v2.9 — **네이티브(iOS/Android)는 Gemini 영상 분석을 부르지 않음**
-//   Gemini 키는 Vercel 서버에만 있어 앱 번들에 없습니다 → 프록시가 있는 웹에서만 호출합니다.
+// 3-12. v2.46 — **네이티브(iOS/Android)도 Gemini 영상 분석을 부릅니다**
+//   v2.9~v2.44 는 웹 전용이라, 앱에서는 제목·설명·상위 댓글에 상호가 없으면 영상 속 가게를
+//   읽을 길이 없었습니다 (2026-12-03 제보: 쇼츠 “갈치를 좋아합니다.” → `바른갈치` 대신
+//   `제주 갈치조림` 지도 1위가 ‘확인된 가게’로 올라감).
+//   Gemini 키는 그대로 서버에만 있고, 앱은 배포 서버 절대 주소만 부릅니다.
 setKeys({ kakao: 'KAKAOKEY' });
 calls = [];
 handler = (url) => {
   const u = String(url);
   if (u.indexOf('youtube.com/oembed') > 0) return errRes(404);
-  if (u.indexOf('dapi.kakao.com') > 0) return jsonRes({ documents: [] });
+  if (u.indexOf('api/gemini') > 0) {
+    return jsonRes({ storeName: '바른갈치', area: '제주', menu: '갈치조림', category: '맛집', places: [] });
+  }
+  if (u.indexOf('dapi.kakao.com') > 0) {
+    const q = decodeURIComponent(u.split('query=')[1].split('&')[0]);
+    return jsonRes({
+      documents: q.indexOf('바른갈치') >= 0
+        ? [{ ...KAKAO_DOC, id: 'bareun', place_name: '바른갈치 제주공항본점', category_name: '음식점 > 한식 > 해물,생선', address_name: '제주 제주시 용담이동 2747-6', road_address_name: '제주 제주시 월성로 26' }]
+        : [],
+    });
+  }
   if (u.indexOf('naverapihub') > 0 || u.indexOf('openapi.naver.com') > 0) return jsonRes({ items: [] });
   return jsonRes({ items: [], places: [], documents: [] });
 };
 const nativeGemini = await extractPlaces('https://youtube.com/shorts/LPLE_SH2b9U', {});
-check('v2.9 native: /api/gemini 호출 없음(웹 전용)', !calls.some((c) => c.url.indexOf('/api/gemini') >= 0), calls.map((c) => c.url).join(' | '));
-check('v2.9 native: 실매장 못 찾으면 기존 오프라인 폴백', String(nativeGemini.usedAdapter).indexOf('offline') === 0, nativeGemini.usedAdapter);
-check('v2.9 native: aiNote 없음', !nativeGemini.aiNote, String(nativeGemini.aiNote));
+const nativeGeminiCall = calls.filter((c) => c.url.indexOf('api/gemini') > 0)[0] || { url: '', init: {} };
+check(
+  'v2.46 native: /api/gemini 를 **배포 서버 절대 주소**로 호출',
+  nativeGeminiCall.url === 'https://reelpin.vercel.app/api/gemini' && nativeGeminiCall.init.method === 'POST',
+  nativeGeminiCall.url
+);
+const nativeGeminiPayload = JSON.parse(nativeGeminiCall.init.body || '{}');
+check(
+  'v2.46 native: watch 주소를 서버에 전달',
+  nativeGeminiPayload.url === 'https://www.youtube.com/watch?v=LPLE_SH2b9U',
+  JSON.stringify(nativeGeminiPayload)
+);
+check(
+  'v2.46 native: 영상에서 읽은 상호로 지도를 다시 조회',
+  String(nativeGemini.usedAdapter).indexOf('gemini') === 0 && (nativeGemini.candidates[0] || {}).name === '바른갈치 제주공항본점',
+  nativeGemini.usedAdapter + ' / ' + JSON.stringify((nativeGemini.candidates || []).map((c) => c.name))
+);
+check('v2.46 native: 한 줄 근거(aiNote)', String(nativeGemini.aiNote).indexOf('AI 영상 분석으로 찾았어요') === 0, String(nativeGemini.aiNote));
 
 // ── 4. 오프라인 추출기 단위 ───────────────────────────────────
 const off = offlineSmartExtract({ url: 'https://www.instagram.com/reel/x/', contentId: 'x' }, '검단 아라뱃길 카페');
@@ -2309,6 +2337,31 @@ check(
   QK('미니로운생활', undefined) === 'store' &&
     classifyQuery('가평 미니로운생활', { area: '가평', channel: '미니로운생활' }).kind === 'area',
   JSON.stringify(classifyQuery('가평 미니로운생활', { area: '가평', channel: '미니로운생활' }))
+);
+
+// ── 2-1) v2.46 — "재료 + 조리법" 요리 이름은 상호가 아닙니다 ──
+//   2026-12-03 제보: `#갈치조림` → `제주 갈치조림` 이 store 로 판정되어
+//   지도 1위 `제주오성 순살갈치조림`(서귀포)이 ‘확인됨’으로 올라갔습니다.
+check(
+  'v2.46 요리 이름: 갈치조림·고등어구이·전복버터구이 는 메뉴',
+  isMenuWord('갈치조림') && isMenuWord('고등어구이') && isMenuWord('전복버터구이') && isMenuWord('갈치양념조림'),
+  ['갈치조림', '고등어구이', '전복버터구이', '갈치양념조림'].map((w) => w + '=' + isMenuWord(w)).join(' / ')
+);
+check(
+  'v2.46 검색어 등급: 지역+요리 이름은 area(상호 근거 아님)',
+  QK('제주 갈치조림', '제주') === 'area' &&
+    QK('갈치조림') === 'area' &&
+    QK('제주도 고등어구이', '제주') === 'area',
+  ['제주 갈치조림', '갈치조림', '제주도 고등어구이'].map((q) => q + '=' + QK(q, '제주')).join(' / ')
+);
+check(
+  'v2.46 요리 이름 규칙은 브랜드가 붙은 상호를 건드리지 않음',
+  QK('명동칼국수') === 'store' &&
+    QK('제주 바른갈치', '제주') === 'store' &&
+    isMenuWord('명동칼국수') === false &&
+    isMenuWord('바른갈치') === false &&
+    isMenuWord('순살갈치조림') === false,
+  ['명동칼국수', '제주 바른갈치', '순살갈치조림'].map((q) => q + '=' + QK(q, '제주')).join(' / ')
 );
 
 // ── 3) 지도 1위를 믿어도 되는가 (candidateMatchesQuery) ──
