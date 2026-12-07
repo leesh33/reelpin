@@ -359,10 +359,26 @@ export function clearShareFromLocation() {
   }
 }
 
-/** 이 브라우저가 공유 시트(navigator.share)를 지원하는지 */
-export function canNativeShare() {
+/**
+ * 이 브라우저가 공유 시트(navigator.share)를 지원하는지.
+ *
+ * v2.46 — `navigator.share`가 **있기만** 하면 지원으로 보던 것이 데스크톱 크롬에서
+ * '지도 공유하기'가 아무 반응 없던 원인이었습니다. 실제로 이 자료를 공유할 수 있는지
+ * `navigator.canShare`로 먼저 물어보고, 물어볼 수 없으면 share 가 있는지만 봅니다.
+ * @param {{title?:string,text?:string,url?:string}} [data]
+ */
+export function canNativeShare(data) {
   try {
-    return typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false;
+    if (typeof navigator.canShare === 'function') {
+      const probe = data && typeof data === 'object' ? data : { url: 'https://reelpin.vercel.app/' };
+      try {
+        return !!navigator.canShare(probe);
+      } catch (e) {
+        return false;
+      }
+    }
+    return true;
   } catch (e) {
     return false;
   }
@@ -370,19 +386,24 @@ export function canNativeShare() {
 
 /**
  * 공유 시트 열기 — 사용자가 취소하면 { cancelled:true } 로 돌아옵니다. (예외는 던지지 않음)
- * @returns {Promise<{shared:boolean, cancelled?:boolean}>}
+ *
+ * v2.46 — 예전에는 `NotAllowedError`(브라우저가 공유를 거부/차단)까지 '사용자가 취소'로
+ * 묶어 조용히 끝냈습니다. 이제 **AbortError(진짜 취소)** 만 취소로 보고, 그 밖의 실패는
+ * { shared:false, cancelled:false } 로 돌려 호출한 쪽이 클립보드 복사 + 토스트로 넘어갑니다.
+ * @returns {Promise<{shared:boolean, cancelled?:boolean, unsupported?:boolean}>}
  */
 export async function nativeShare(url, options = {}) {
-  if (!canNativeShare()) return { shared: false };
+  const payload = {
+    title: options.title || '릴스핀 — 내 맛집 지도',
+    text: options.text || '',
+    url,
+  };
+  if (!canNativeShare(payload)) return { shared: false, unsupported: true };
   try {
-    await navigator.share({
-      title: options.title || '릴스핀 — 내 맛집 지도',
-      text: options.text || '',
-      url,
-    });
+    await navigator.share(payload);
     return { shared: true };
   } catch (e) {
-    const aborted = e && (e.name === 'AbortError' || e.name === 'NotAllowedError');
-    return { shared: false, cancelled: Boolean(aborted) };
+    const aborted = !!e && e.name === 'AbortError';
+    return { shared: false, cancelled: aborted, unsupported: !aborted };
   }
 }

@@ -408,6 +408,17 @@ if (!only || only === 'v244') {
   });
 }
 
+if (!only || only === 'preview') {
+  // v2.46 — QA #222: 저장 화면 후보 클릭 → 위치 미리보기(지도 이동) · 지도 공유 무반응 폴백
+  failed += await runSuite({
+    name: 'v2.46 후보 미리보기·지도 공유 폴백 테스트',
+    entry: 'preview-share-test.mjs',
+    out: 'preview-share-test.bundle.mjs',
+    format: 'esm',
+    alias: aliasFor('react-native-web'),
+  });
+}
+
 if (!only || only === 'build22') {
   // v2.43 · 빌드 22 — 🗺️ 지도 핀 이름표 세로 잘림(고정 폭 마커 + 가운데 anchor) ·
   //                  백그라운드 복귀 까만 화면(onContentProcessDidTerminate → retry)

@@ -21,6 +21,8 @@ import ExtractedTitleNote from '../components/ExtractedTitleNote';
 import CategoryPicker from '../components/CategoryPicker';
 // v2.33.4 — ✅ 가봤어요 토글 카드(꾹 눌러 등록 시트·상세 시트와 같은 결)
 import VisitedToggleCard from '../components/VisitedToggleCard';
+// v2.46 — 후보를 누르면 그 자리로 맞춘 작은 지도 + 상세 미리보기 (QA #222)
+import PlacePreviewCard from '../components/PlacePreviewCard';
 // v2.33.4 — 선택한 후보 → 핀 목록(가봤어요·한줄 메모·링크까지 한 곳에서)
 import { buildResultPins } from '../utils/saveResult';
 // v2.34.0 — 검색 결과 카드의 `내 위치에서 450m` 표기 (거리 계산·표기는 위치 서비스 한 곳)
@@ -85,6 +87,12 @@ export default function PasteScreen({
   const [candidates, setCandidates] = useState([]);
   // v2.0 — 후보마다 체크박스. 한 곳이든 여러 곳이든 '선택한 N곳'을 한 번에 저장합니다.
   const [selectedIds, setSelectedIds] = useState([]);
+  // v2.46 — 지금 펼쳐 둔 후보의 위치 미리보기 (체크와 별개)
+  const [previewId, setPreviewId] = useState(null);
+  // 새 검색 결과로 바뀌면 이전 후보의 미리보기는 닫습니다.
+  useEffect(() => {
+    setPreviewId(null);
+  }, [candidates]);
   const [meta, setMeta] = useState(null);
   const [error, setError] = useState('');
   // v2.2 — 저장하기 전에 분류를 직접 고르기 (고르지 않았다면 자동 분류 결과를 씁니다)
@@ -487,6 +495,12 @@ export default function PasteScreen({
 
   const toggleSelected = (id) => {
     setSelectedIds((cur) => (cur.indexOf(id) >= 0 ? cur.filter((x) => x !== id) : cur.concat(id)));
+  };
+
+  /** v2.46 — 후보 카드를 누르면 체크와 함께 그 가게의 위치 미리보기를 펼칩니다. */
+  const pressCandidate = (id) => {
+    toggleSelected(id);
+    setPreviewId((cur) => (cur === id ? null : id));
   };
 
   const toggleAll = () => {
@@ -935,13 +949,14 @@ export default function PasteScreen({
             {candidates.map((c, i) => {
               const on = selectedIds.indexOf(c.id) >= 0;
               return (
+                <React.Fragment key={c.id}>
                 <Pressable
-                  key={c.id}
                   style={[styles.candCard, on && styles.candCardOn]}
-                  onPress={() => toggleSelected(c.id)}
+                  onPress={() => pressCandidate(c.id)}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: on }}
                   accessibilityLabel={c.name + ' 선택'}
+                  accessibilityHint="누르면 저장 선택과 함께 지도에서 위치를 보여 줍니다"
                 >
                   <View style={[styles.checkbox, on && styles.checkboxOn]}>
                     {on ? <Ionicons name="checkmark" size={12} color={colors.white} /> : null}
@@ -973,6 +988,11 @@ export default function PasteScreen({
                     </View>
                   </View>
                 </Pressable>
+                {/* v2.46 — 누른 후보의 위치 미리보기 (다른 후보를 누르면 그 자리로 지도가 다시 맞춰집니다) */}
+                {previewId === c.id ? (
+                  <PlacePreviewCard place={c} onClose={() => setPreviewId(null)} />
+                ) : null}
+                </React.Fragment>
               );
             })}
 
