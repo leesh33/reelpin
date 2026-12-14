@@ -408,6 +408,18 @@ if (!only || only === 'v244') {
   });
 }
 
+if (!only || only === 'opennow') {
+  // v2.47 — 🟢 지도 상단 `지금 영업 중` 1초 필터: 영업 중만 남기기(미확인은 올리지 않음) ·
+  //         확인할 핀 고르기(캐시·동시 조회·10분 재시도) · 칩 문구 · 필터 줄 오른쪽 고정 배치
+  failed += await runSuite({
+    name: '지금 영업 중 1초 필터 테스트',
+    entry: 'open-now-test.jsx',
+    out: 'open-now-test.cjs',
+    format: 'cjs',
+    alias: aliasFor('react-native-web'),
+  });
+}
+
 if (!only || only === 'preview') {
   // v2.46 — QA #222: 저장 화면 후보 클릭 → 위치 미리보기(지도 이동) · 지도 공유 무반응 폴백
   failed += await runSuite({

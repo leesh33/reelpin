@@ -30,6 +30,10 @@ export { matchesFilter };
  *   · `onToggleView` 를 넘기면 가로 스크롤 **맨 앞(왼쪽 끝)** 에 같은 흰색 반투명
  *     **목록 아이콘 버튼**(☰)이 서고, 누르면 기존 목록 보기로 전환합니다
  *     (오른쪽 하단에 있던 주황 `목록 보기` 버튼은 없어졌습니다)
+ *
+ * v2.47 — `trailing` 을 넘기면 칩 줄 **맨 오른쪽(스크롤 밖 고정)** 에 그 요소를 세웁니다.
+ *   지도의 `지금 영업 중` 토글(OpenNowChip)이 여기 서서, 분류 칩을 가로로 넘겨도 항상 보입니다.
+ *   넘침 표시 `›` 는 스크롤 영역 끝(고정 칩 바로 왼쪽)으로 옮겼습니다.
  */
 export default function FilterChips({
   value,
@@ -38,6 +42,8 @@ export default function FilterChips({
   categories = DEFAULT_CATEGORIES,
   onToggleView = null,
   countsLabel = null,
+  // v2.47 — 칩 줄 오른쪽 끝 고정 요소 (지도: `지금 영업 중` 토글)
+  trailing = null,
 }) {
   const options = filterOptions(categories);
   /**
@@ -63,6 +69,7 @@ export default function FilterChips({
         </Pressable>
       ) : null}
 
+      <View style={styles.scrollBox}>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -114,6 +121,8 @@ export default function FilterChips({
           <Ionicons name="chevron-forward" size={12} color={colors.textSub} />
         </View>
       ) : null}
+      </View>
+      {trailing}
     </View>
   );
 }
@@ -147,6 +156,14 @@ const styles = StyleSheet.create({
   listBtnPressed: {
     backgroundColor: 'rgba(255,255,255,0.75)',
   },
+  // v2.47 — 스크롤 영역 상자: 넘침 `›` 가 이 상자의 오른쪽 끝(고정 칩 왼쪽)에 붙습니다.
+  //   가로 row 로 두어, 안쪽 ScrollView 가 남은 폭을 그대로 씁니다.
+  scrollBox: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   scroll: {
     flex: 1,
   },
@@ -159,7 +176,7 @@ const styles = StyleSheet.create({
   // 넘칠 때만 보이는 '›' — 가로로 더 넘길 수 있다는 표시
   moreHint: {
     position: 'absolute',
-    right: 10,
+    right: 2,
     width: 18,
     height: 18,
     borderRadius: 9,

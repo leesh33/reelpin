@@ -549,7 +549,10 @@ const v2Checks = [
   ['PasteScreen: 선택 개수 표시', pasteSource.indexOf('선택 {selectedCandidates.length}곳') > 0],
   ['PasteScreen: 일괄 저장은 onSavedMany 로', pasteSource.indexOf('onSavedMany') > 0],
   ['PasteScreen: 못 찾은 항목 안내', pasteSource.indexOf('못 찾은 항목') > 0],
-  ['MapScreen: 공유받은 지도를 지도에 합쳐 그림', mapSource2.indexOf('previewPins.concat(filtered)') > 0],
+  ['MapScreen: 공유받은 지도를 지도에 합쳐 그림', mapSource2.indexOf('previewPins.concat(visiblePins)') > 0],
+  // v2.47 — 🟢 지도 상단 `지금 영업 중` 1초 필터 (영업 중만 · 모르는 핀은 3곳씩 확인)
+  ['MapScreen(v2.47): `지금 영업 중` 필터는 지도·목록이 함께 쓰는 visiblePins', mapSource2.indexOf('const visiblePins = openNowSplit ? openNowSplit.open : filtered;') > 0],
+  ['MapScreen(v2.47): 영업시간 확인은 동시 3곳까지', mapSource2.indexOf('concurrency: OPEN_NOW_CHECK_CONCURRENCY') > 0],
   ['MapScreen: 공유받은 핀은 읽기 전용 시트', mapSource2.indexOf('readOnly={selectedIsShared}') > 0],
   ['MapScreen: navigator.share 지원 시 공유 시트', mapSource2.indexOf('canNativeShare') > 0 && mapSource2.indexOf('buildShareUrl') > 0],
   ['ProfileScreen: [내 지도 공유하기] 버튼', profileSource.indexOf('내 지도 공유하기') > 0 && profileSource.indexOf('buildShareUrl(pins)') > 0],

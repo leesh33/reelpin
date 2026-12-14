@@ -6,6 +6,8 @@ import { Ionicons } from '@expo/vector-icons';
 import RealMapView from '../components/RealMapView';
 import AppHeader from '../components/AppHeader';
 import FilterChips from '../components/FilterChips';
+// v2.47 — 지도 상단 필터 줄 고정 `지금 영업 중` 토글 (1초 필터)
+import OpenNowChip from '../components/OpenNowChip';
 // v2.5 — 🔍 내 핀 검색 · 📋 목록 보기
 // v2.6 — 검색 결과 1곳이면 그 핀으로 지도 이동, 2곳 이상이면 검색창 아래 결과 목록
 // v2.16 — 지도 위 검색창은 상단 헤더 🔍(검색 레이어 팝업)로 올라갔습니다.
@@ -38,6 +40,14 @@ import { fetchReversePlace } from '../services/reversePlace';
 // v2.20 — 매장 상세 조회(영업시간·추천 메뉴)
 // v2.28.0 — 지도 위 영업 상태 뱃지(bannerOpeningBadge)는 배너와 함께 걷어냈습니다(한 줄 토스트엔 넣지 않음).
 import { fetchPlaceInfo, needsPlaceInfo, pinHoursPatch } from '../services/placeInfo';
+// v2.47 — `지금 영업 중` 필터: 영업 중인 핀만 남기는 순수 규칙 + 확인할 핀 고르기
+import {
+  OPEN_NOW_CHECK_CONCURRENCY,
+  nextOpeningCandidate,
+  openNowEmptyMessage,
+  runOpeningChecks,
+  splitOpenNow,
+} from '../utils/openNow';
 import {
   NEARBY_RADIUS_M,
   distanceMap,
@@ -143,6 +153,15 @@ export default function MapScreen({
   // v2.17 — 왼쪽 하단 지도 도구(가본 곳만 보기 · 지도 공유하기) 펌찌기
   const [toolsOpen, setToolsOpen] = useState(false);
   const visitedOnly = visitFilter === VISIT_DONE;
+
+  // ── v2.47 `지금 영업 중` 1초 필터 ──────────────────────────────
+  //   상훈 님 요청: "지금 배고픈데 저장한 곳 중에 어디 열었지? 를 1초에"
+  //   · openOnly … 칩이 켜졌는지 (분류·방문·검색·컬렉션 필터와 **AND**)
+  //   · openCheck … 아직 영업시간을 모르는 핀을 3개씩 조용히 확인하는 중
+  //   · openTick … 켜 둔 동안 1분마다 다시 판정 (11:00 오픈·21:00 마감이 화면에 반영)
+  const [openOnly, setOpenOnly] = useState(false);
+  const [openCheck, setOpenCheck] = useState({ running: false, checked: 0, failed: 0 });
+  const [openTick, setOpenTick] = useState(0);
 
   // ── v2.33.0 지도 꾹 누르기 → 장소 등록 ─────────────────────────
   //   placePoint … 꾹 누른 자리(떨어진 핀) · null 이면 시트가 닫힌 상태
@@ -348,6 +367,17 @@ export default function MapScreen({
   }, [pins, filter, query, collectionActive, collectionIdSet]);
   const visitCounts = useMemo(() => countByVisit(baseFiltered), [baseFiltered]);
   const filtered = useMemo(() => filterByVisit(baseFiltered, visitFilter), [baseFiltered, visitFilter]);
+  // v2.47 — `지금 영업 중` 필터: 영업 중(`open`)인 핀만 남깁니다(다른 필터와 AND).
+  //   · 영업시간이 확인되지 않은 핀은 '영업 중' 으로 올리지 않고 옆으로 뺍니다(추측 금지).
+  //   · 켠 순간부터 아래 효과가 그런 핀의 영업시간을 3곳씩 조용히 확인해 결과가 채워집니다.
+  //   · openTick — 1분마다 다시 판정해 문을 닫은 곳이 화면에서 빠집니다.
+  const openNowSplit = useMemo(
+    () => (openOnly ? splitOpenNow(filtered) : null),
+    [openOnly, filtered, openTick]
+  );
+  const visiblePins = openNowSplit ? openNowSplit.open : filtered;
+  const openNowCount = openNowSplit ? openNowSplit.open.length : 0;
+  const openNowKnown = openNowSplit ? openNowSplit.open.length + openNowSplit.closed.length : 0;
   // v2.0 — 공유받은 지도는 '미리보기'로 지도에 함께 띄우고, 상세 시트는 읽기 전용으로 엽니다.
   const previewPins = useMemo(() => (Array.isArray(sharedPins) ? sharedPins.filter(Boolean) : []), [sharedPins]);
   // v2.25.0 — 상세 시트의 [🗺️ 지도에서 보기]로 연 핀이 분류·검색·방문·컬렉션 필터에 가려져 있으면
@@ -359,15 +389,15 @@ export default function MapScreen({
     return all.find((p) => p && String(p.id) === String(revealPinId)) || null;
   }, [revealPinId, pins, previewPins]);
   const mapPins = useMemo(() => {
-    const base = previewPins.length ? previewPins.concat(filtered) : filtered;
+    const base = previewPins.length ? previewPins.concat(visiblePins) : visiblePins;
     if (!revealPin) return base;
     if (base.some((p) => p && String(p.id) === String(revealPin.id))) return base;
     return base.concat(revealPin);
-  }, [previewPins, filtered, revealPin]);
+  }, [previewPins, visiblePins, revealPin]);
   // 필터를 바꾸면 "이 핀만 보여 주기"도 끝냅니다 — 다음부터는 그 필터의 규칙을 그대로 따릅니다.
   useEffect(() => {
     setRevealPinId(null);
-  }, [filter, query, visitFilter, collectionActive]);
+  }, [filter, query, visitFilter, collectionActive, openOnly]);
 
   const counts = useMemo(() => countByCategory(pins, categories), [pins, categories]);
 
@@ -851,6 +881,107 @@ export default function MapScreen({
     };
   }, [selectedPin, nearby, onSavePinHours]);
 
+  /**
+   * v2.47 — `지금 영업 중` 필터를 켜면, **아직 영업시간을 모르는 핀**을 3곳씩 조용히 확인합니다.
+   *
+   *   · 영업 중인지는 `pin.hours`(저장된 확인값)로만 판단합니다 — 모르는 핀은 '영업 중' 으로 올리지 않음
+   *   · 같은 매장을 다시 부르지 않도록 6시간 캐시(`needsPlaceInfo`)를 그대로 쓰고,
+   *     다른 조회가 진행 중인 핀(placeInfoBusy)은 건너뜁니다
+   *   · 실패는 10분 뒤 다시 (openNow.OPEN_NOW_RETRY_MS) · 이번 켜기에서 이미 시도한 핀은 반복 안 함
+   *   · 동시에 3곳(OPEN_NOW_CHECK_CONCURRENCY)까지만 — 핀 20곳을 한꺼번에 부르지 않습니다
+   *   · 칩이 꺼지거나 화면을 떠나면 즉시 멈춥니다(늦게 오는 답도 버립니다)
+   */
+  const openCheckSeq = useRef(0);
+  const openTriedRef = useRef(new Set());
+  const filteredRef = useRef(filtered);
+  useEffect(() => {
+    filteredRef.current = filtered;
+  }, [filtered]);
+  // 켜 둔 동안 1분마다 다시 판정 — 오픈·브레이크 종료·마감이 화면에 그대로 반영됩니다.
+  useEffect(() => {
+    if (!openOnly) return undefined;
+    const timer = setInterval(() => setOpenTick((n) => n + 1), 60000);
+    return () => clearInterval(timer);
+  }, [openOnly]);
+  // 필터에 걸린 핀 **구성**이 바뀔 때만 확인을 다시 시작합니다 (영업시간이 저장돼도 재시작하지 않게)
+  const filteredIdKey = useMemo(
+    () => filtered.map((pin) => String(pin && pin.id)).join('|'),
+    [filtered]
+  );
+  useEffect(() => {
+    if (!openOnly) {
+      openCheckSeq.current += 1;
+      openTriedRef.current = new Set();
+      setOpenCheck((prev) =>
+        prev.running || prev.checked || prev.failed ? { running: false, checked: 0, failed: 0 } : prev
+      );
+      return undefined;
+    }
+    if (typeof onSavePinHours !== 'function') return undefined;
+    const seq = (openCheckSeq.current += 1);
+    let cancelled = false;
+    let checked = 0;
+    let failed = 0;
+    setOpenCheck({ running: true, checked: 0, failed: 0 });
+
+    const takeNext = () => {
+      const pin = nextOpeningCandidate(filteredRef.current, {
+        needsFetch: (candidate) => needsPlaceInfo(candidate, Date.now()),
+        isBusy: (id) => Boolean(placeInfoBusy.current[id]),
+        tried: openTriedRef.current,
+        failedAt: placeInfoFailedAt.current,
+      });
+      if (!pin) return null;
+      openTriedRef.current.add(String(pin.id));
+      placeInfoBusy.current[pin.id] = true;
+      return pin;
+    };
+    const check = async (pin) => {
+      try {
+        return await fetchPlaceInfo(pin);
+      } catch (e) {
+        return null;
+      } finally {
+        delete placeInfoBusy.current[pin.id];
+      }
+    };
+
+    runOpeningChecks({
+      concurrency: OPEN_NOW_CHECK_CONCURRENCY,
+      takeNext,
+      check,
+      isCancelled: () => cancelled || seq !== openCheckSeq.current,
+      onChecked: (pin, result) => {
+        delete placeInfoFailedAt.current[pin.id];
+        onSavePinHours(pin.id, pinHoursPatch(result.place));
+        checked += 1;
+        setOpenCheck({ running: true, checked, failed });
+      },
+      onFailed: (pin) => {
+        placeInfoFailedAt.current[pin.id] = Date.now();
+        failed += 1;
+        setOpenCheck({ running: true, checked, failed });
+      },
+    }).then(() => {
+      if (cancelled || seq !== openCheckSeq.current) return;
+      setOpenCheck({ running: false, checked, failed });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+    // filteredIdKey … 필터에 걸린 핀 구성이 바뀌면 새 핀도 확인 대상에 넣습니다
+  }, [openOnly, filteredIdKey, onSavePinHours]);
+
+  /**
+   * v2.47 — 지도 상단 `지금 영업 중` 칩을 누를 때.
+   *   켜면 영업 중인 핀만(모르는 핀은 확인 후) · 다시 누르면 **즉시** 전체 핀으로 복귀.
+   *   지도 위치는 그대로 둡니다 — 보던 동네에서 문 연 곳만 남는 것이 요점입니다.
+   */
+  const toggleOpenOnly = useCallback(() => {
+    setOpenOnly((current) => !current);
+  }, []);
+
   /** v2.0 — 내 맛집 지도를 링크로 공유(공유 시트 또는 클립보드) */
   const shareMyMap = useCallback(async () => {
     if (!pins.length) {
@@ -985,12 +1116,12 @@ export default function MapScreen({
             onClear={clearSearch}
             onSubmit={() => {
               // 키보드의 [검색] — 결과가 있으면 목록 보기로 펴서 전체를 보여 줍니다.
-              if (mapSearchQuery(query) && filtered.length) toggleView();
+              if (mapSearchQuery(query) && visiblePins.length) toggleView();
             }}
           />
           {mapSearchOpen && (
             <MapSearchPanel
-              pins={filtered}
+              pins={visiblePins}
               query={query}
               categories={categories}
               myCoords={myCoords}
@@ -1011,6 +1142,17 @@ export default function MapScreen({
               counts={counts}
               categories={categories}
               onToggleView={toggleView}
+              // v2.47 — 오른쪽 끝 고정 `지금 영업 중` 1초 필터 (핀이 하나도 없으면 감춥니다)
+              trailing={
+                pins.length ? (
+                  <OpenNowChip
+                    openOnly={openOnly}
+                    checking={openOnly && openCheck.running}
+                    openCount={openNowCount}
+                    onPress={toggleOpenOnly}
+                  />
+                ) : null
+              }
             />
           </View>
           {/* v2.19 — 컬렉션만 보기 중이면 분류 칩 아래에 `📂 컬렉션명 N곳 ×` 해제 칩 */}
@@ -1108,11 +1250,15 @@ export default function MapScreen({
             visitedOnly={visitedOnly}
             visitedCount={visitCounts[VISIT_DONE]}
             totalCount={pins.length}
-            summary={toolsSummary({
-              filteredCount: filtered.length,
-              totalCount: pins.length,
-              visitFilter,
-            })}
+            summary={
+              openOnly
+                ? '영업 중 ' + visiblePins.length + ' / ' + pins.length
+                : toolsSummary({
+                    filteredCount: filtered.length,
+                    totalCount: pins.length,
+                    visitFilter,
+                  })
+            }
             nearbyOpen={nearbyOpen}
             nearbyCount={nearbyList.length}
             nearbyRadius={alertRadius}
@@ -1273,6 +1419,28 @@ export default function MapScreen({
             </Pressable>
           </View>
         )}
+
+        {/* v2.47 — `지금 영업 중` ON인데 지금 문 연 곳이 없을 때: 빈 지도 대신 이유와 빠져나갈 길 */}
+        {view === 'map' && !selectedPin && openOnly && filtered.length > 0 && visiblePins.length === 0 && (
+          <View style={styles.openEmptyCard} testID="open-now-empty">
+            <View style={styles.openEmptyHead}>
+              <View style={styles.openEmptyDot} />
+              <Text style={styles.openEmptyTitle}>지금 영업 중만 보는 중</Text>
+            </View>
+            <Text style={styles.openEmptySub}>
+              {openNowEmptyMessage({ checking: openCheck.running, total: openNowKnown })}
+            </Text>
+            <Pressable
+              style={styles.visitedEmptyBtn}
+              onPress={toggleOpenOnly}
+              accessibilityRole="button"
+              accessibilityLabel="전체 핀 보기"
+              testID="open-now-show-all"
+            >
+              <Text style={styles.visitedEmptyBtnText}>전체 핀 보기</Text>
+            </Pressable>
+          </View>
+        )}
       </View>
 
       {/* v2.45 — 같은 자리에 겹친 핀 고르기: 클러스터 배지를 눌렀는데 최대 줌에서도 풀리지 않을 때.
@@ -1343,7 +1511,7 @@ export default function MapScreen({
           <PinListView
             embedded
             bottomLift={bottomLift}
-            pins={filtered}
+            pins={visiblePins}
             query={query}
             onQueryChange={setQuery}
             onClearQuery={clearSearch}
@@ -1859,6 +2027,42 @@ const styles = StyleSheet.create({
     backgroundColor: colors.brand,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  // v2.47 — `지금 영업 중` 빈 상태 카드 (가본 곳 빈 카드와 같은 틀, 초록 점만 다름)
+  openEmptyCard: {
+    position: 'absolute',
+    left: 28,
+    right: 28,
+    top: '34%',
+    backgroundColor: 'rgba(20,31,53,0.95)',
+    borderRadius: radius.lg,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: colors.navyLine,
+    alignItems: 'center',
+    gap: 6,
+  },
+  openEmptyHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  openEmptyDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.visit,
+  },
+  openEmptyTitle: {
+    ...typography.h3,
+    color: colors.white,
+  },
+  openEmptySub: {
+    ...typography.sub,
+    color: '#9FB0C8',
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: 'center',
   },
   visitedEmptyBtnText: {
     color: colors.white,
