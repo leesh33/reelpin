@@ -1325,11 +1325,41 @@ function NaverMap({
       fitPoints.forEach((point) => bounds.extend(new nv.LatLng(point.lat, point.lng)));
       // v2.48 — 동선 모드는 아래 순서 패널만큼 아래를 더 비웁니다(fitPadding).
       const routePad = normalizeFitPadding(fitPadding);
+      const bandPad = routePad || SEARCH_RESULT_PADDING;
       if (routePad) {
+        // 동선 모드 — 아래 순서 패널이 덮는 만큼 비우고 범위를 맞춥니다.
         map.fitBounds(bounds, { ...routePad, maxZoom: SEARCH_FOCUS_ZOOM });
-        return;
+      } else {
+        map.fitBounds(bounds, { ...SEARCH_RESULT_PADDING, maxZoom: SEARCH_FOCUS_ZOOM });
       }
-      map.fitBounds(bounds, { ...SEARCH_RESULT_PADDING, maxZoom: SEARCH_FOCUS_ZOOM });
+      /**
+       * v2.48 — 지도 엔진이 여백(fitPadding)을 다르게 적용할 때가 있어, 핀 묶음이
+       * **보이는 밴드(상단 바 아래 ~ 순서 패널 위)의 가운데**에 오도록 한 번 더 보정합니다.
+       * (동선 모드에서 5곳이 패널 뒤로 숨던 문제)
+       */
+      setTimeout(() => {
+        try {
+          const liveMap = mapRef.current;
+          const liveNv = nvRef.current;
+          if (!liveMap || !liveNv) return;
+          const projection = liveMap.getProjection();
+          if (!projection || typeof projection.fromCoordToOffset !== 'function') return;
+          const size = measuredSize(toDomNode(hostRef.current)) || { w: 390, h: 700 };
+          const ys = fitPoints.map((point) =>
+            projection.fromCoordToOffset(new liveNv.LatLng(point.lat, point.lng)).y
+          );
+          const desired = (Number(bandPad.top) + (size.h - Number(bandPad.bottom))) / 2;
+          const actual = (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2;
+          const diff = actual - desired;
+          if (Math.abs(diff) < 6) return;
+          const zoom = liveMap.getZoom();
+          const scale = Math.pow(2, zoom);
+          const world = projection.fromCoordToPoint(liveMap.getCenter());
+          const next = projection.fromPointToCoord(new liveNv.Point(world.x, world.y + diff / scale));
+          if (!next || typeof next.lat !== 'function') return;
+          liveMap.morph(new liveNv.LatLng(next.lat(), next.lng()), zoom, { duration: 220 });
+        } catch (e) {}
+      }, 90);
     } catch (e) {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitPoints, fitKey, ready, fitPadding]);
@@ -2067,6 +2097,22 @@ function LeafletMap({
           maxZoom: SEARCH_FOCUS_ZOOM,
           duration: 0.6,
         });
+        // v2.48 — 네이버와 같은 이유로, 핀 묶음을 **보이는 밴드 가운데**로 한 번 더 보정합니다.
+        setTimeout(() => {
+          try {
+            const liveMap = mapRef.current;
+            if (!liveMap) return;
+            const zoom = liveMap.getZoom();
+            const ys = fitPoints.map((point) => liveMap.project([point.lat, point.lng], zoom).y);
+            const size = measuredSize(toDomNode(hostRef.current)) || { w: 390, h: 700 };
+            const desired = (Number(pad.top) + (size.h - Number(pad.bottom))) / 2;
+            const actual = (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2;
+            const diff = actual - desired;
+            if (Math.abs(diff) < 6) return;
+            const center = liveMap.project(liveMap.getCenter(), zoom);
+            liveMap.setView(liveMap.unproject(center.add([0, diff]), zoom), zoom, { animate: true });
+          } catch (e) {}
+        }, 700);
       }
     } catch (e) {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
