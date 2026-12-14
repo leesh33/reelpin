@@ -1332,39 +1332,6 @@ function NaverMap({
       } else {
         map.fitBounds(bounds, { ...SEARCH_RESULT_PADDING, maxZoom: SEARCH_FOCUS_ZOOM });
       }
-      /**
-       * v2.48 — 지도 엔진이 여백(fitPadding)을 다르게 적용할 때가 있어, 핀 묶음이
-       * **보이는 밴드(상단 바 아래 ~ 순서 패널 위)의 가운데**에 오도록 한 번 더 보정합니다.
-       * (동선 모드에서 5곳이 패널 뒤로 숨던 문제)
-       */
-      const centerBand = () => {
-        try {
-          const liveMap = mapRef.current;
-          const liveNv = nvRef.current;
-          if (!liveMap || !liveNv) return;
-          const projection = liveMap.getProjection();
-          if (!projection || typeof projection.fromCoordToOffset !== 'function') return;
-          const size = measuredSize(toDomNode(hostRef.current)) || { w: 390, h: 700 };
-          const ys = fitPoints.map((point) =>
-            projection.fromCoordToOffset(new liveNv.LatLng(point.lat, point.lng)).y
-          );
-          const desired = (Number(bandPad.top) + (size.h - Number(bandPad.bottom))) / 2;
-          const actual = (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2;
-          const diff = actual - desired;
-          if (Math.abs(diff) < 6) return;
-          const zoom = liveMap.getZoom();
-          const scale = Math.pow(2, zoom);
-          const world = projection.fromCoordToPoint(liveMap.getCenter());
-          const next = projection.fromPointToCoord(new liveNv.Point(world.x, world.y + diff / scale));
-          if (!next || typeof next.lat !== 'function') return;
-          // 애니메이션 없이 즉시 옮깁니다 — 다음 보정(650ms)이 같은 자리를 다시 재므로,
-          //   애니메이션 중에 재면 옛 위치를 읽어 두 번 밀려나는 일이 생깁니다.
-          liveMap.setCenter(new liveNv.LatLng(next.lat(), next.lng()));
-        } catch (e) {}
-      };
-      // 지도가 범위를 적용하는 시점이 타일 로딩에 따라 달라, 두 번 확인합니다(두 번째는 보통 0px).
-      setTimeout(centerBand, 120);
-      setTimeout(centerBand, 650);
     } catch (e) {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitPoints, fitKey, ready, fitPadding]);
@@ -2102,22 +2069,6 @@ function LeafletMap({
           maxZoom: SEARCH_FOCUS_ZOOM,
           duration: 0.6,
         });
-        // v2.48 — 네이버와 같은 이유로, 핀 묶음을 **보이는 밴드 가운데**로 한 번 더 보정합니다.
-        setTimeout(() => {
-          try {
-            const liveMap = mapRef.current;
-            if (!liveMap) return;
-            const zoom = liveMap.getZoom();
-            const ys = fitPoints.map((point) => liveMap.project([point.lat, point.lng], zoom).y);
-            const size = measuredSize(toDomNode(hostRef.current)) || { w: 390, h: 700 };
-            const desired = (Number(pad.top) + (size.h - Number(pad.bottom))) / 2;
-            const actual = (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2;
-            const diff = actual - desired;
-            if (Math.abs(diff) < 6) return;
-            const center = liveMap.project(liveMap.getCenter(), zoom);
-            liveMap.setView(liveMap.unproject(center.add([0, diff]), zoom), zoom, { animate: true });
-          } catch (e) {}
-        }, 700);
       }
     } catch (e) {}
     // eslint-disable-next-line react-hooks/exhaustive-deps

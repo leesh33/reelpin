@@ -16,7 +16,8 @@
  *
  * · 지도는 가운데 그대로 보여야 하므로 **레이어 팝업(딤)이 아니라 지도 위 카드**입니다.
  * · 색은 지도 왼쪽 도구 메뉴(MapToolsMenu)와 같은 다크 카드 — 지도 위에서 같은 결로 읽힙니다.
- * · 순서 패널은 화면의 41%(390×844 에서 약 344px)까지만 차지하고, 넘치면 안에서 스크롤합니다.
+ * · 순서 패널은 화면의 31%(390×844 에서 약 260px)까지만 차지하고, 넘치면 안에서 스크롤합니다.
+ *   (지도에 코스가 한눈에 들어와야 하므로 5곳이면 목록이 살짝 스크롤됩니다)
  */
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -35,7 +36,7 @@ import {
 } from '../utils/route';
 
 /** 패널이 차지하는 최대 높이 — 지도(핀)가 절반 이상 남아야 담을 수 있습니다 */
-export const ROUTE_PANEL_MAX_HEIGHT = 344;
+export const ROUTE_PANEL_MAX_HEIGHT = 260;
 
 /**
  * 위쪽 안내 바 — 동선 모드임을 알리고 [그만두기]로 원래 지도로 돌아갑니다.
