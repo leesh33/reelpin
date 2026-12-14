@@ -1357,7 +1357,9 @@ function NaverMap({
           const world = projection.fromCoordToPoint(liveMap.getCenter());
           const next = projection.fromPointToCoord(new liveNv.Point(world.x, world.y + diff / scale));
           if (!next || typeof next.lat !== 'function') return;
-          liveMap.morph(new liveNv.LatLng(next.lat(), next.lng()), zoom, { duration: 220 });
+          // 애니메이션 없이 즉시 옮깁니다 — 다음 보정(650ms)이 같은 자리를 다시 재므로,
+          //   애니메이션 중에 재면 옛 위치를 읽어 두 번 밀려나는 일이 생깁니다.
+          liveMap.setCenter(new liveNv.LatLng(next.lat(), next.lng()));
         } catch (e) {}
       };
       // 지도가 범위를 적용하는 시점이 타일 로딩에 따라 달라, 두 번 확인합니다(두 번째는 보통 0px).
