@@ -1337,7 +1337,7 @@ function NaverMap({
        * **보이는 밴드(상단 바 아래 ~ 순서 패널 위)의 가운데**에 오도록 한 번 더 보정합니다.
        * (동선 모드에서 5곳이 패널 뒤로 숨던 문제)
        */
-      setTimeout(() => {
+      const centerBand = () => {
         try {
           const liveMap = mapRef.current;
           const liveNv = nvRef.current;
@@ -1359,7 +1359,10 @@ function NaverMap({
           if (!next || typeof next.lat !== 'function') return;
           liveMap.morph(new liveNv.LatLng(next.lat(), next.lng()), zoom, { duration: 220 });
         } catch (e) {}
-      }, 90);
+      };
+      // 지도가 범위를 적용하는 시점이 타일 로딩에 따라 달라, 두 번 확인합니다(두 번째는 보통 0px).
+      setTimeout(centerBand, 120);
+      setTimeout(centerBand, 650);
     } catch (e) {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitPoints, fitKey, ready, fitPadding]);
