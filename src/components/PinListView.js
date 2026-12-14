@@ -29,6 +29,7 @@ import PinSearchBar from './PinSearchBar';
 import { colors, cardShadow, radius, tabBar, typography } from '../theme';
 // v2.49.0 — 📷 원본 썸네일 · 📖 로그북 미리보기
 import { categoryIconName, thumbnailUrlFor } from '../utils/pinMedia';
+import { deriveAutoTags } from '../utils/pinTags';
 import { normalizeVisitLog, visitSummary } from '../utils/visitLog';
 import {
   categoryTextColor,
@@ -153,6 +154,11 @@ export default function PinListView({
             const tags = Array.isArray(pin.menuTags) ? pin.menuTags.slice(0, 3) : [];
             const visited = pin.visited === true;
             const memo = String(pin.memo || '').trim();
+            // v2.49.0 — ✨ 자동 태그가 먼저, 그 뒤에 추출된 메뉴 태그 (최대 3개 · 중복 없음)
+            const rowTags = deriveAutoTags(pin, { max: 2 })
+              .concat(tags)
+              .filter((tag, index, list) => list.indexOf(tag) === index)
+              .slice(0, 3);
             // v2.49.0 — 📖 로그북 요약 (최근 방문 + 그날 누구와)
             const log = normalizeVisitLog(pin.visits);
             const visitInfo = visitSummary(log);
@@ -202,9 +208,10 @@ export default function PinListView({
                       {place || '위치 정보 없음'}
                     </Text>
                   </View>
-                  {tags.length > 0 && (
-                    <Text style={styles.tags} numberOfLines={1}>
-                      {tags.join(' · ')}
+                  {/* v2.49.0 — 행 태그 = ✨ 자동 태그(분위기·테마) + 추출된 메뉴 태그 (최대 3개, # 붙임) */}
+                  {rowTags.length > 0 && (
+                    <Text style={styles.tags} numberOfLines={1} testID={'pin-tags-' + pin.id}>
+                      {rowTags.map((tag) => '#' + tag).join('  ')}
                     </Text>
                   )}
                   {/* v2.49.0 — 📖 로그북 미리보기 (최근 방문·횟수·그날 누구와) */}

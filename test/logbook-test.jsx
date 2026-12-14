@@ -332,6 +332,10 @@ const main = async () => {
   check('F9 목록: 행마다 썸네일 타일', listHtml.indexOf('pin-thumb-pin-detail') > 0 && listHtml.indexOf('pin-thumb-pin-empty') > 0);
   check('F10 목록: 로그북 한 줄 (📖 2회 방문 · 최근 12.14)', listHtml.indexOf('pin-logbook-preview-pin-detail') > 0 && listHtml.indexOf('📖 2회 방문 · 최근 12.14') > 0);
   check('F11 목록: 방문 줄에 📖 로그북 칩', listHtml.indexOf('visit-chip-로그북') > 0);
+  check(
+    'F13 목록: 행에도 ✨ 자동 태그가 # 로 보인다',
+    listHtml.indexOf('pin-tags-pin-detail') > 0 && listHtml.indexOf('#주차편한') > 0
+  );
 
   const readOnlyHtml = renderToString(<VisitLogbookCard pin={detailPin} readOnly />);
   check('F12 읽기 전용(공유 핀): 기록은 보이고 추가·삭제 버튼은 없다', readOnlyHtml.indexOf('2회 방문 (최근 2026.12.14)') > 0 && readOnlyHtml.indexOf('pin-logbook-add') < 0);
