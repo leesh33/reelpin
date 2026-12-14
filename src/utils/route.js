@@ -32,7 +32,7 @@ export const ROUTE_DRIVE_METERS_PER_MIN = 250;
  *   위 … 동선 짜기 상단 바 / 아래 … 순서 패널(화면의 40% 남짓)이 덮습니다.
  *   (검색 결과용 SEARCH_RESULT_PADDING 과 따로 둡니다 — 그쪽은 검색창+칩 두 줄이 위를 덮습니다)
  */
-export const ROUTE_FIT_PADDING = { top: 96, right: 40, bottom: 430, left: 40 };
+export const ROUTE_FIT_PADDING = { top: 120, right: 44, bottom: 480, left: 44 };
 
 /** 화면·토스트가 함께 쓰는 말 */
 export const ROUTE_LABEL = '동선 짜기';
