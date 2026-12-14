@@ -25,6 +25,7 @@
  *   npm run test:build22   … 🗺️ 빌드 22 지도 핀·이름표 세로 잘림(고정 폭 마커) · 백그라운드 복귀 까만 화면 테스트만
  *   npm run test:opennow   … 🟢 지도 상단 `지금 영업 중` 1초 필터 테스트만 (v2.47)
  *   npm run test:route     … 🧭 동선 짜기(2~5곳 최적 순서·구간 거리·코스 복사·지도 번호/선) 테스트만 (v2.48)
+ *   npm run test:boards    … 🤝 공동 컬렉션(보드) · 🗳️ 맛집 투표(코드·순위·서버 병합·SQL) 테스트만 (v2.50)
  */
 import { build } from 'esbuild';
 import { spawnSync } from 'node:child_process';
@@ -464,6 +465,19 @@ if (!only || only === 'logbook') {
     name: '원본 썸네일·자동 태그·재방문 로그북 테스트',
     entry: 'logbook-test.jsx',
     out: 'logbook-test.cjs',
+    format: 'cjs',
+    alias: aliasFor('react-native-web'),
+  });
+}
+
+if (!only || only === 'boards') {
+  // v2.50.0 — 🤝 공동 컬렉션(보드) · 🗳️ 맛집 투표:
+  //   참여 코드·링크 · 장소 키 · 보드 만들기 · 투표/순위 · 서버 병합 ·
+  //   보드 시트/컬렉션 탭(SSR) · 기기 저장 · SQL(RLS·권한) · App/MapScreen 배선
+  failed += await runSuite({
+    name: '공동 컬렉션·맛집 투표 테스트',
+    entry: 'boards-test.jsx',
+    out: 'boards-test.cjs',
     format: 'cjs',
     alias: aliasFor('react-native-web'),
   });

@@ -17,6 +17,7 @@
  *   placeSheet  … 지도 꾹 눌러 장소 등록 시트 (LongPressPlaceSheet · v2.33.0)
  *   collection  … 컬렉션 새로 만들기 시트 (CollectionsScreen)
  *   curated     … 기획전·공유받은 컬렉션 미리보기 시트 (CollectionPreviewSheet)
+ *   board       … 🤝 공동 보드 시트 (BoardSheet · v2.50.0)
  *   search      … 🔍 검색 레이어 팝업
  *   alerts      … 🔔 알림 모음
  *   menu        … ☰ 메뉴 시트
@@ -33,6 +34,7 @@ export const TAB_BAR_LAYERS = {
   placeSheet: '장소 등록 시트',
   collection: '새 컬렉션 시트',
   curated: '기획전 미리보기',
+  board: '공동 보드',
   search: '검색',
   alerts: '알림 모음',
   menu: '메뉴',
@@ -48,6 +50,7 @@ export const TAB_BAR_LAYERS = {
  * @param {boolean} [state.placeSheet] 지도 꾹 눌러 장소 등록 시트가 열려 있는가
  * @param {boolean} [state.collection] 새 컬렉션 시트가 열려 있는가
  * @param {boolean} [state.curated] 기획전·공유받은 컬렉션 미리보기 시트가 열려 있는가
+ * @param {boolean} [state.board]   🤝 공동 보드 시트가 열려 있는가
  * @param {boolean} [state.search]  🔍 검색 레이어
  * @param {boolean} [state.alerts]  🔔 알림 모음
  * @param {boolean} [state.menu]    ☰ 메뉴 시트
@@ -63,6 +66,7 @@ export function tabBarVisibility(state = {}) {
     ['placeSheet', onMap && Boolean(state.placeSheet)],
     ['collection', Boolean(state.collection)],
     ['curated', Boolean(state.curated)],
+    ['board', Boolean(state.board)],
     ['search', Boolean(state.search)],
     ['alerts', Boolean(state.alerts)],
     ['menu', Boolean(state.menu)],

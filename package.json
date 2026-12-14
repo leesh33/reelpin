@@ -49,6 +49,7 @@
     "test:opennow": "node test/run-tests.mjs opennow",
     "test:route": "node test/run-tests.mjs route",
     "test:logbook": "node test/run-tests.mjs logbook",
+    "test:boards": "node test/run-tests.mjs boards",
     "postinstall": "node scripts/patch-expo-modules-core.js"
   },
   "dependencies": {

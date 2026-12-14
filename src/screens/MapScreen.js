@@ -156,6 +156,8 @@ export default function MapScreen({
   // v2.35.0 — 통합 검색창의 [‘검색어’ 가게명으로 찾아 등록하기]
   //   저장 탭을 `가게명 찾기`로 열고 그 검색어로 **바로** 조회합니다(App.goPasteSearch).
   onSearchNewPlace,
+  // v2.50.0 — 🤝 공동 보드 [상위 득표로 코스]: { key, ids } — key 가 바뀔 때만 적용
+  routeSeed = null,
 }) {
   /**
    * v2.15 — 공통 헤더(🔔 알림 모음 · 👤 계정)가 어느 탭에서든 지금 위치를 알 수 있게,
@@ -1240,6 +1242,29 @@ export default function MapScreen({
     setRoutePickerOpen(false);
     showToast('동선 짜기를 끝냈어요');
   }, [showToast]);
+
+  /**
+   * v2.50.0 — 🤝 공동 보드의 [상위 득표로 코스] 요청을 받으면 동선 모드를 **바로** 시작합니다.
+   *   · 보드 장소는 App 이 이미 내 지도에 담아 두었고, 그 핀 id 들이 ids 로 옵니다.
+   *   · 같은 요청(key)은 한 번만 적용합니다 — 다시 렌더해도 사용자가 고른 순서를 덮지 않게.
+   */
+  const routeSeedApplied = useRef(0);
+  useEffect(() => {
+    if (!routeSeed || !routeSeed.key) return;
+    if (routeSeed.key === routeSeedApplied.current) return;
+    const ids = (Array.isArray(routeSeed.ids) ? routeSeed.ids : [])
+      .map((id) => String(id))
+      .filter(Boolean)
+      .slice(0, ROUTE_MAX);
+    routeSeedApplied.current = routeSeed.key;
+    if (ids.length < ROUTE_MIN) {
+      showToast(ROUTE_NEED_PINS_MESSAGE);
+      return;
+    }
+    startRoute();
+    setRouteIds(ids);
+    setRouteManual(false);
+  }, [routeSeed, startRoute, showToast]);
 
   /** 지도에서 핀을 누르면 담기/빼기 — 상세 시트를 열지 않습니다(일반 핀 클릭과 충돌 없음). */
   const toggleRoutePin = useCallback(

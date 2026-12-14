@@ -33,8 +33,12 @@ import { profileIdentity } from './src/utils/profileIdentity';
 import { notificationPermission, requestNotificationPermission } from './src/services/notifications';
 import { radiusLabel, requestCurrentPosition, writeLocationGrantedFlag } from './src/services/location';
 import {
+  clearBoards,
   clearCollections,
   clearPins,
+  ensureBoardVoterId,
+  loadBoardNick,
+  loadBoards,
   loadCategories,
   loadCategoryColors,
   loadCollections,
@@ -43,6 +47,8 @@ import {
   loadPro,
   loadRadius,
   loadAlerts,
+  saveBoardNick,
+  saveBoards,
   saveCategories,
   saveCategoryColors,
   saveCollections,
@@ -94,6 +100,25 @@ import {
   readCollectionShareFromLocation,
 } from './src/utils/curation';
 import { isSupabaseConfigured, loadSupabaseConfig } from './src/services/supabase';
+// v2.50.0 — 🤝 공동 컬렉션(보드) · 🗳️ 맛집 투표
+import BoardSheet from './src/components/BoardSheet';
+import { createBoardOnServer, fetchBoardFromServer, pushBoardPlaces, pushBoardVote } from './src/services/boards';
+import {
+  boardFromCollection,
+  boardShareText,
+  boardVoteRows,
+  buildBoardLink,
+  clearBoardFromLocation,
+  mergeBoardVotes,
+  normalizeBoardCode,
+  normalizeBoards,
+  normalizeVoter,
+  placesToAdd,
+  readBoardFromLocation,
+  removeBoard,
+  toggleBoardVote,
+  upsertBoard,
+} from './src/utils/boards';
 import { trackVisit } from './src/services/visits';
 import {
   OAUTH_PENDING_MESSAGE,
@@ -188,6 +213,23 @@ function AppShell() {
   const [collections, setCollections] = useState([]);
   const [collectionFilterId, setCollectionFilterId] = useState(null);
   const collectionsRef = useRef([]);
+  // ── v2.50.0 🤝 공동 보드 · 🗳️ 맛집 투표 ────────────────────
+  //   boards        … 내가 만들었거나 링크·코드로 참여한 보드 (기기에 저장)
+  //   boardSheetId  … 지금 열린 보드 시트의 기기 id (null 이면 닫힘)
+  //   boardNick     … 투표할 때 보여 줄 내 이름 (한 번 적으면 기억)
+  //   boardVoterId  … 이 기기의 투표자 id (로그인 없이 사람을 구분하는 임의 UUID)
+  //   boardVoter    … 위 둘을 합친 투표자 ({ id, nick } | null)
+  const [boards, setBoards] = useState([]);
+  const [boardSheetId, setBoardSheetId] = useState(null);
+  const [boardNick, setBoardNick] = useState('');
+  const [boardVoterId, setBoardVoterId] = useState('');
+  const [boardBusy, setBoardBusy] = useState(false);
+  const [boardPendingKey, setBoardPendingKey] = useState('');
+  const [boardMessage, setBoardMessage] = useState('');
+  const boardsRef = useRef([]);
+  // v2.48 — 공동 보드 [상위 득표로 코스] 가 지도에 넘기는 요청 ({ key, ids })
+  const [routeSeed, setRouteSeed] = useState(null);
+  const routeSeedId = useRef(0);
   // v2.0 — `?share=…` 링크로 들어온 '공유받은 맛집 지도' (아직 내 지도에 넣기 전 미리보기)
   const [sharedPins, setSharedPins] = useState([]);
   // v2.31 — 운영자 배너·기획전, 그리고 `?col=` 로 들어온 '공유받은 컬렉션' 미리보기
@@ -261,7 +303,7 @@ function AppShell() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [storedPins, storedRadius, storedPro, storedCategories, storedCollections, storedAlerts, storedCategoryColors, storedOwner] = await Promise.all([
+      const [storedPins, storedRadius, storedPro, storedCategories, storedCollections, storedAlerts, storedCategoryColors, storedOwner, storedBoards, storedNick, storedVoterId] = await Promise.all([
         loadPins(),
         loadRadius(),
         loadPro(),
@@ -270,6 +312,9 @@ function AppShell() {
         loadAlerts(),
         loadCategoryColors(),
         loadDataOwner(),
+        loadBoards(),
+        loadBoardNick(),
+        ensureBoardVoterId(),
       ]);
       if (cancelled) return;
       // v1.0에서 저장된 핀에 없던 필드(placeUrl·providers)를 채워 넣습니다.
@@ -279,6 +324,10 @@ function AppShell() {
       setCustomCategories(normalizeCustomCategories(storedCategories));
       setCategoryColors(normalizeCategoryColors(storedCategoryColors));
       setCollections(normalizeCollections(storedCollections));
+      // v2.50.0 — 공동 보드 목록·닉네임·투표자 id
+      setBoards(normalizeBoards(storedBoards));
+      setBoardNick(storedNick || '');
+      setBoardVoterId(storedVoterId || '');
       setAlertsEnabled(storedAlerts === true);
       setNotifyPermission(notificationPermission());
       dataOwnerRef.current = storedOwner || '';
@@ -335,6 +384,19 @@ function AppShell() {
   useEffect(() => {
     if (ready) collectionsRef.current = collections;
   }, [collections, ready]);
+
+  // v2.50.0 — 🤝 공동 보드 목록·닉네임을 기기에 저장하고, 비동기 콜백에서도 읽을 수 있게 거울을 둡니다.
+  useEffect(() => {
+    if (ready) saveBoards(boards);
+  }, [boards, ready]);
+
+  useEffect(() => {
+    if (ready) boardsRef.current = boards;
+  }, [boards, ready]);
+
+  useEffect(() => {
+    if (ready) saveBoardNick(boardNick);
+  }, [boardNick, ready]);
 
   useEffect(() => {
     if (!ready) return;
@@ -563,6 +625,11 @@ function AppShell() {
         setCollectionFilterId(null);
         clearPins();
         clearCollections();
+        // v2.50.0 — 공동 보드도 이 기기에서 함께 지웁니다(서버 보드는 그대로)
+        boardsRef.current = [];
+        setBoards([]);
+        setBoardSheetId(null);
+        clearBoards();
         showToast('앞서 쓰던 계정의 핀·컬렉션은 이 기기에서 지웠어요');
       }
       dataOwnerRef.current = user.id;
@@ -771,9 +838,14 @@ function AppShell() {
     collectionsRef.current = [];
     setCollections([]);
     setCollectionFilterId(null);
+    // v2.50.0 — 이 기기의 공동 보드 목록도 함께 지웁니다 (서버 보드는 남음)
+    boardsRef.current = [];
+    setBoards([]);
+    setBoardSheetId(null);
     dataOwnerRef.current = '';
     clearPins();
     clearCollections();
+    clearBoards();
     saveDataOwner('');
     showToast(res.message || '탈퇴했어요 · 계정과 클라우드·기기 데이터를 지웠습니다');
     return res;
@@ -1335,6 +1407,388 @@ function AppShell() {
     };
   }, [collectionFilterId, collections]);
 
+  // ── v2.50.0 🤝 공동 보드 · 🗳️ 맛집 투표 ────────────────────────
+  //   · 보드는 **기기에 먼저** 반영하고, 서버가 있으면 그 위에 표를 합칩니다(오프라인 폴백).
+  //   · 표는 한 사람·한 장소에 하나 — 다시 누르면 취소(toggleBoardVote).
+  const boardVoter = useMemo(
+    () => normalizeVoter({ id: boardVoterId, nick: boardNick }),
+    [boardNick, boardVoterId]
+  );
+  const boardSheet = useMemo(
+    () => (boardSheetId ? (boards || []).find((board) => board && board.id === boardSheetId) || null : null),
+    [boardSheetId, boards]
+  );
+
+  /** 목록에서 보드 하나를 새 값으로 바꾸고 맨 앞으로 */
+  const applyBoard = useCallback((board) => {
+    if (!board) return;
+    const next = upsertBoard(boardsRef.current || [], board);
+    boardsRef.current = next;
+    setBoards(next);
+  }, []);
+
+  const openBoardSheet = useCallback((board) => {
+    if (!board || !board.id) return;
+    setBoardMessage('');
+    setBoardPendingKey('');
+    setBoardSheetId(board.id);
+  }, []);
+
+  /** 보드를 서버에 올리기 (실패해도 기기 보드는 그대로 — 화면이 [다시 올리기] 를 보여 줌) */
+  const publishBoard = useCallback(
+    async (board) => {
+      if (!board) return { ok: false, message: '보드를 찾지 못했어요' };
+      if (board.shareId) return { ok: true, board };
+      setBoardBusy(true);
+      try {
+        const res = await createBoardOnServer(board);
+        if (!res.ok || !res.board) {
+          setBoardMessage(res.message || '서버에 올리지 못했어요 · 이 기기에만 저장했어요');
+          return res;
+        }
+        const next = {
+          ...res.board,
+          // 기기 id 는 그대로 — 같은 보드가 목록에 두 개로 보이지 않게
+          id: board.id,
+          sourceCollectionId: board.sourceCollectionId || '',
+          votes: mergeBoardVotes(board.votes, res.board.votes, boardVoterId),
+        };
+        applyBoard(next);
+        setBoardSheetId((current) => (current === board.id ? next.id : current));
+        setBoardMessage('');
+        showToast('공동 보드를 만들었어요 · 참여 코드 ' + next.code, 'pro');
+        return { ok: true, board: next };
+      } catch (e) {
+        setBoardMessage('서버에 올리지 못했어요 · 이 기기에만 저장했어요');
+        return { ok: false, message: '서버에 올리지 못했어요' };
+      } finally {
+        setBoardBusy(false);
+      }
+    },
+    [applyBoard, boardVoterId, showToast]
+  );
+
+  /** 내 컬렉션 → 공동 보드 만들기 (만들자마자 서버에 올려 링크를 바로 건넬 수 있게) */
+  const handleCreateBoard = useCallback(
+    async (collection) => {
+      if (!collection) return { ok: false, message: '컬렉션을 찾지 못했어요' };
+      const built = boardFromCollection(collection, pinsRef.current || pins, { nick: boardNick });
+      if (!built.ok) return built;
+      applyBoard(built.board);
+      openBoardSheet(built.board);
+      const published = await publishBoard(built.board);
+      return { ok: true, board: (published && published.board) || built.board };
+    },
+    [applyBoard, boardNick, openBoardSheet, pins, publishBoard]
+  );
+
+  /** 보드 새로고침 — 서버의 표 전체를 받아 내 기기 표(아직 못 올린 것)와 합칩니다 */
+  const refreshBoard = useCallback(
+    async (board, options = {}) => {
+      if (!board) return { ok: false };
+      if (!board.shareId) {
+        if (!options.silent) setBoardMessage('아직 이 기기에만 있는 보드예요 · [다시 올리기] 를 눌러 주세요');
+        return { ok: false, message: '이 기기에만 있는 보드예요' };
+      }
+      setBoardBusy(true);
+      try {
+        const res = await fetchBoardFromServer({ shareId: board.shareId });
+        if (!res.ok || !res.board) {
+          if (!options.silent) setBoardMessage(res.message || '새로 불러오지 못했어요');
+          return res;
+        }
+        const latest = (boardsRef.current || []).find((item) => item.id === board.id) || board;
+        const next = {
+          ...res.board,
+          id: board.id,
+          sourceCollectionId: latest.sourceCollectionId || '',
+          votes: mergeBoardVotes(latest.votes, res.board.votes, boardVoterId),
+        };
+        applyBoard(next);
+        setBoardMessage('');
+        return { ok: true, board: next };
+      } catch (e) {
+        if (!options.silent) setBoardMessage('새로 불러오지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+        return { ok: false, message: '새로 불러오지 못했어요' };
+      } finally {
+        setBoardBusy(false);
+      }
+    },
+    [applyBoard, boardVoterId]
+  );
+
+  /** 보드 열기 — 화면을 먼저 그리고, 서버 보드면 표를 새로 받아 옵니다 */
+  const handleOpenBoard = useCallback(
+    (board) => {
+      if (!board) return;
+      openBoardSheet(board);
+      if (board.shareId) refreshBoard(board, { silent: true });
+    },
+    [openBoardSheet, refreshBoard]
+  );
+
+  /** 👍 한 표 / 취소 — 기기에 먼저 반영하고 서버에 보냅니다 */
+  const handleVoteBoard = useCallback(
+    async (placeKey) => {
+      const board = boardSheet;
+      if (!board) return { ok: false };
+      if (!boardVoter) {
+        setBoardMessage('닉네임을 먼저 적어 주세요 · 표에 이름이 보여요');
+        return { ok: false, message: '닉네임을 먼저 적어 주세요' };
+      }
+      const result = toggleBoardVote(board, placeKey, boardVoter);
+      if (!result.ok) {
+        setBoardMessage(result.message || '투표하지 못했어요');
+        return result;
+      }
+      applyBoard(result.board);
+      setBoardMessage('');
+      if (!board.shareId) {
+        setBoardMessage('이 기기에만 반영됐어요 · [다시 올리기] 로 친구와 합칠 수 있어요');
+        return { ok: true, voted: result.voted };
+      }
+      setBoardPendingKey(String(placeKey));
+      try {
+        const res = await pushBoardVote({
+          shareId: board.shareId,
+          placeKey,
+          voterId: boardVoter.id,
+          nick: boardVoter.nick,
+          voted: result.voted,
+        });
+        if (!res.ok || !res.board) {
+          setBoardMessage(res.message || '표를 보내지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+          return res;
+        }
+        const latest = (boardsRef.current || []).find((item) => item.id === board.id) || result.board;
+        applyBoard({
+          ...res.board,
+          id: board.id,
+          sourceCollectionId: latest.sourceCollectionId || '',
+          votes: mergeBoardVotes(latest.votes, res.board.votes, boardVoter.id),
+        });
+        setBoardMessage('');
+        return { ok: true, voted: result.voted };
+      } catch (e) {
+        setBoardMessage('표를 보내지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+        return { ok: false };
+      } finally {
+        setBoardPendingKey('');
+      }
+    },
+    [applyBoard, boardSheet, boardVoter]
+  );
+
+  /** 코드·링크로 보드 참여 — 내 목록에 넣고 시트를 엽니다 */
+  const joinBoardByCode = useCallback(
+    async (rawCode, options = {}) => {
+      const code = normalizeBoardCode(rawCode);
+      if (!code) return { ok: false, message: '코드는 영문·숫자 6자리예요' };
+      setBoardBusy(true);
+      try {
+        const known = (boardsRef.current || []).find((board) => board.code === code && board.shareId);
+        const res = await fetchBoardFromServer({ code });
+        if (!res.ok || !res.board) {
+          if (!options.silent) showToast(res.message || '보드를 찾지 못했어요 · 코드를 다시 확인해 주세요');
+          return res;
+        }
+        const next = {
+          ...res.board,
+          id: known ? known.id : res.board.id,
+          sourceCollectionId: known ? known.sourceCollectionId : '',
+          votes: mergeBoardVotes(known ? known.votes : [], res.board.votes, boardVoterId),
+        };
+        applyBoard(next);
+        setBoardSheetId(next.id);
+        setBoardMessage('');
+        if (!options.silent) showToast('공동 보드에 참여했어요 · ' + next.title, 'pro');
+        return { ok: true, board: next };
+      } catch (e) {
+        if (!options.silent) showToast('보드를 찾지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+        return { ok: false, message: '보드를 찾지 못했어요' };
+      } finally {
+        setBoardBusy(false);
+      }
+    },
+    [applyBoard, boardVoterId, showToast]
+  );
+
+  /** 보드 닫기 — 주소창의 `?board=` 도 지웁니다(새로고침해도 시트가 다시 뜨지 않게) */
+  const closeBoardSheet = useCallback(() => {
+    setBoardSheetId(null);
+    setBoardMessage('');
+    setBoardPendingKey('');
+    clearBoardFromLocation();
+  }, []);
+
+  /** 내 목록에서만 빼기 (서버 보드는 그대로 — 코드로 다시 들어올 수 있음) */
+  const handleRemoveBoard = useCallback(
+    (board) => {
+      if (!board) return;
+      const next = removeBoard(boardsRef.current || [], board.id);
+      boardsRef.current = next;
+      setBoards(next);
+      setBoardSheetId(null);
+      clearBoardFromLocation();
+      showToast('내 목록에서 뺐어요 · 서버 보드는 그대로예요');
+    },
+    [showToast]
+  );
+
+  /** 보드 장소 → 내 지도에 담기 (기존 공유 컬렉션과 같은 길 · 중복 핀은 만들지 않음) */
+  const boardAsCurated = useCallback((board) => {
+    if (!board) return null;
+    return {
+      title: board.title,
+      description: board.desc,
+      emoji: board.emoji,
+      color: board.color,
+      places: board.places,
+    };
+  }, []);
+
+  const handleImportBoard = useCallback(
+    (board) => {
+      const item = boardAsCurated(board);
+      if (!item) return { ok: false, message: '보드를 찾지 못했어요' };
+      const result = importCollectionPlaces(item);
+      if (!result.ok) {
+        showToast(result.message || '담지 못했어요');
+        return result;
+      }
+      showToast(result.message, result.added ? 'pro' : 'dark');
+      return result;
+    },
+    [boardAsCurated, importCollectionPlaces, showToast]
+  );
+
+  /** 상위 득표 장소로 바로 코스 — 내 지도에 담은 뒤 동선 모드로 넘깁니다 */
+  const handleBoardCourse = useCallback(
+    (board) => {
+      if (!board) return;
+      const topNames = boardVoteRows(board)
+        .filter((row) => row.count > 0)
+        .slice(0, 5)
+        .map((row) => String(row.place.name || '').trim());
+      const item = boardAsCurated(board);
+      if (item) importCollectionPlaces(item);
+      const pool = pinsRef.current || [];
+      const ids = [];
+      topNames.forEach((name) => {
+        const pin = pool.find((candidate) => String((candidate && candidate.name) || '').trim() === name);
+        if (pin && ids.indexOf(String(pin.id)) < 0) ids.push(String(pin.id));
+      });
+      closeBoardSheet();
+      setTab('map');
+      routeSeedId.current += 1;
+      setRouteSeed({ key: routeSeedId.current, ids: ids.slice(0, 5) });
+      showToast(
+        ids.length >= 2
+          ? '상위 득표 ' + Math.min(ids.length, 5) + '곳으로 코스를 시작했어요'
+          : '코스를 짜려면 좌표가 있는 곳이 2곳 이상 필요해요'
+      );
+    },
+    [boardAsCurated, closeBoardSheet, importCollectionPlaces, showToast]
+  );
+
+  /** 참여 코드 복사 */
+  const handleCopyBoardCode = useCallback(
+    async (board) => {
+      if (!board || !board.code) return;
+      try {
+        await Clipboard.setStringAsync(board.code);
+        showToast('참여 코드를 복사했어요 · ' + board.code);
+      } catch (e) {
+        showToast('복사하지 못했어요 · 코드 ' + board.code);
+      }
+    },
+    [showToast]
+  );
+
+  /** 보드 링크 공유 (공유 시트 → 없으면 클립보드) */
+  const handleShareBoard = useCallback(
+    async (board) => {
+      if (!board || !board.code) return;
+      const origin = (() => {
+        try {
+          if (typeof window !== 'undefined' && window.location && window.location.origin) return window.location.origin;
+        } catch (e) {
+          return '';
+        }
+        return '';
+      })();
+      const url = buildBoardLink(board.code, origin);
+      const text = boardShareText(board, url);
+      try {
+        if (canNativeShare()) {
+          const res = await nativeShare(url, { title: board.emoji + ' ' + board.title, text });
+          if (res && res.shared) {
+            showToast('보드 링크를 보냈어요 · ' + board.title);
+            return;
+          }
+          if (res && res.cancelled) return;
+        }
+        await Clipboard.setStringAsync(text);
+        showToast('보드 링크를 복사했어요 · 붙여넣어 보내세요');
+      } catch (e) {
+        showToast('공유하지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+      }
+    },
+    [showToast]
+  );
+
+  /** 보드에 내 핀 하나 더 담기 (서버 보드면 서버에도 — 기존 표는 그대로) */
+  const handleBoardAddPlace = useCallback(
+    async (board, pin) => {
+      if (!board || !pin) return { ok: false };
+      const added = placesToAdd(board, [pin], [pin.id]);
+      if (!added.length) {
+        showToast('이미 보드에 있는 곳이에요 · ' + pin.name);
+        return { ok: false };
+      }
+      const next = { ...board, places: board.places.concat(added), updatedAt: new Date().toISOString() };
+      applyBoard(next);
+      showToast('보드에 담았어요 · ' + pin.name);
+      if (!board.shareId) {
+        setBoardMessage('이 기기에만 반영됐어요 · [다시 올리기] 로 친구와 함께 볼 수 있어요');
+        return { ok: true };
+      }
+      const res = await pushBoardPlaces({ shareId: board.shareId, places: added });
+      if (!res.ok || !res.board) {
+        setBoardMessage(res.message || '서버에 장소를 더하지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+        return res;
+      }
+      applyBoard({
+        ...res.board,
+        id: board.id,
+        sourceCollectionId: board.sourceCollectionId || '',
+        votes: mergeBoardVotes(next.votes, res.board.votes, boardVoterId),
+      });
+      setBoardMessage('');
+      return { ok: true };
+    },
+    [applyBoard, boardVoterId, showToast]
+  );
+
+  /**
+   * v2.50.0 — `?board=CODE` 링크로 들어왔으면 그 보드를 바로 엽니다.
+   *   (로그인 없이도 참여 — 닉네임만 적으면 투표할 수 있습니다)
+   */
+  const boardLinkHandled = useRef(false);
+  useEffect(() => {
+    if (!ready || boardLinkHandled.current) return undefined;
+    const code = readBoardFromLocation();
+    if (!code) return undefined;
+    boardLinkHandled.current = true;
+    const timer = setTimeout(() => {
+      joinBoardByCode(code, { silent: true }).then((res) => {
+        if (res && !res.ok) showToast(res.message || '공동 보드를 열지 못했어요');
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, joinBoardByCode, showToast]);
+
   const handleStartPro = useCallback(() => {
     if (isPro) {
       showToast('이미 프로 플랜을 쓰고 있어요');
@@ -1500,11 +1954,12 @@ function AppShell() {
         placeSheet: mapPlaceSheet,
         collection: collectionSheet || Boolean(sharedCollection),
         curated: curatedPreviewOpen,
+        board: Boolean(boardSheet),
         alerts: alertOpen,
         menu: menuOpen,
         feedback: feedbackOpen,
       }),
-    [tab, selectedPinId, mapListSheet, mapPlaceSheet, collectionSheet, sharedCollection, curatedPreviewOpen, alertOpen, menuOpen, feedbackOpen]
+    [tab, selectedPinId, mapListSheet, mapPlaceSheet, collectionSheet, sharedCollection, curatedPreviewOpen, boardSheet, alertOpen, menuOpen, feedbackOpen]
   );
 
   // v2.21 🛡️ `/admin` — 앱 화면 대신 어드민 화면을 그립니다. (권한은 /api/admin 이 최종 확인)
@@ -1578,6 +2033,8 @@ function AppShell() {
               onSavePlace={handleSavedPlace}
               // v2.35.0 — 지도 통합 검색창의 [‘검색어’ 가게명으로 찾아 등록하기]
               onSearchNewPlace={goPasteSearch}
+              // v2.50.0 — 🤝 공동 보드 [상위 득표로 코스]: 그 장소들로 동선 모드를 바로 시작
+              routeSeed={routeSeed}
             />
           </View>
           <View style={[styles.screen, tab !== 'paste' && styles.hidden]}>
@@ -1613,6 +2070,11 @@ function AppShell() {
               onToast={showToast}
               onCreateSheetChange={setCollectionSheet}
               onPreviewSheetChange={setCuratedPreviewOpen}
+              // v2.50.0 — 🤝 공동 컬렉션(보드) · 🗳️ 맛집 투표
+              boards={boards}
+              onCreateBoard={handleCreateBoard}
+              onOpenBoard={handleOpenBoard}
+              onJoinBoard={joinBoardByCode}
             />
           </View>
         </View>
@@ -1698,6 +2160,29 @@ function AppShell() {
           onImport={handleImportSharedCollection}
           extraSub="공유받은 컬렉션"
           testID="shared-collection-preview"
+        />
+        {/* v2.50.0 — 🤝 공동 보드 · 🗳️ 맛집 투표 시트 (내 보드·링크·코드로 참여한 보드) */}
+        <BoardSheet
+          visible={Boolean(boardSheet)}
+          board={boardSheet}
+          voterId={boardVoterId}
+          nick={boardNick}
+          onClose={closeBoardSheet}
+          onNickChange={setBoardNick}
+          onVote={handleVoteBoard}
+          onCopyCode={handleCopyBoardCode}
+          onShare={handleShareBoard}
+          onRefresh={refreshBoard}
+          onImport={handleImportBoard}
+          onCourse={handleBoardCourse}
+          onAddPlace={handleBoardAddPlace}
+          onPublish={publishBoard}
+          onRemove={handleRemoveBoard}
+          myPins={pins || []}
+          pendingKey={boardPendingKey}
+          busy={boardBusy}
+          message={boardMessage}
+          testID="board-sheet"
         />
         {/* v2.23 — 💬 제안 · 버그 제보 (내 정보 시트 위 레이어 · zIndex 48 < 토스트 50) */}
         <FeedbackBoardModal

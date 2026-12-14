@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { stripSamplePins } from './utils/pins';
 import { normalizeCollections } from './utils/collections';
+// v2.50.0 — 🤝 공동 컬렉션(보드) · 🗳️ 투표 · 내 닉네임 · 이 기기의 투표자 id
+import { normalizeBoards } from './utils/boards';
 import { normalizeCategoryColors } from './utils/categories';
 
 const PINS_KEY = 'reelpin.pins.v1';
@@ -15,6 +17,12 @@ const COLLECTIONS_KEY = 'reelpin.collections.v1';
 // v2.44 — 이 기기의 핀이 **어느 계정 것인지**. 로그아웃 뒤 다른 계정으로 들어올 때
 //   이전 계정의 핀이 새 계정으로 넘어가지 않게 하는 기준값입니다.
 const OWNER_KEY = 'reelpin.owner.v1';
+// v2.50.0 — 공유받았거나 내가 만든 공동 보드 목록 (웹 localStorage · 앱 AsyncStorage)
+const BOARDS_KEY = 'reelpin.boards.v1';
+// v2.50.0 — 투표할 때 보여 줄 내 닉네임 (한 번 적으면 기억)
+const BOARD_NICK_KEY = 'reelpin.boardNick.v1';
+// v2.50.0 — 이 기기의 투표자 id — 로그인 없이도 사람을 구분하는 임의 UUID
+const BOARD_VOTER_KEY = 'reelpin.boardVoterId.v1';
 
 /**
  * 저장된 핀 목록을 읽습니다.
@@ -176,6 +184,93 @@ export async function saveCollections(collections) {
 /** 기기에 저장된 컬렉션을 모두 지웁니다 (로그아웃·탈퇴·계정 전환). */
 export async function clearCollections() {
   await saveCollections([]);
+}
+
+// ── v2.50.0 🤝 공동 보드 · 🗳️ 투표 ─────────────────────────────
+/**
+ * 공동 보드 목록 (내가 만든 것 + 링크·코드로 참여한 것).
+ *   · 깨진 값·장소가 없는 보드는 normalizeBoards 가 조용히 걸러 냅니다.
+ */
+export async function loadBoards() {
+  try {
+    const raw = await AsyncStorage.getItem(BOARDS_KEY);
+    if (raw == null) return [];
+    return normalizeBoards(JSON.parse(raw));
+  } catch (e) {
+    return [];
+  }
+}
+
+export async function saveBoards(boards) {
+  try {
+    await AsyncStorage.setItem(BOARDS_KEY, JSON.stringify(normalizeBoards(boards)));
+  } catch (e) {
+    // 저장 실패는 조용히 무시하고 화면 상태를 유지합니다.
+  }
+}
+
+/** 기기에 저장된 공동 보드를 모두 지웁니다 (로그아웃·탈퇴·계정 전환 · 서버 보드는 그대로). */
+export async function clearBoards() {
+  await saveBoards([]);
+}
+
+/** 투표 닉네임 — 없으면 '' (화면이 '닉네임을 적어 주세요' 로 안내) */
+export async function loadBoardNick() {
+  try {
+    return String((await AsyncStorage.getItem(BOARD_NICK_KEY)) || '').replace(/\s+/g, ' ').trim().slice(0, 12);
+  } catch (e) {
+    return '';
+  }
+}
+
+export async function saveBoardNick(nick) {
+  try {
+    const text = String(nick == null ? '' : nick).replace(/\s+/g, ' ').trim().slice(0, 12);
+    await AsyncStorage.setItem(BOARD_NICK_KEY, text);
+  } catch (e) {}
+}
+
+/** 이 기기의 투표자 id — 없으면 만들어 저장합니다 (8~64자 영문·숫자·하이픈) */
+export async function loadBoardVoterId() {
+  try {
+    const saved = String((await AsyncStorage.getItem(BOARD_VOTER_KEY)) || '').trim();
+    if (/^[A-Za-z0-9-]{8,64}$/.test(saved)) return saved;
+  } catch (e) {
+    // 읽기 실패 → 아래에서 새로 만듭니다.
+  }
+  return '';
+}
+
+export async function saveBoardVoterId(id) {
+  try {
+    const text = String(id == null ? '' : id).trim();
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(text)) return;
+    await AsyncStorage.setItem(BOARD_VOTER_KEY, text);
+  } catch (e) {}
+}
+
+/**
+ * 이 기기의 투표자 id 를 **보장**합니다 — 없으면 임의 UUID 를 만들어 저장.
+ * (exp `crypto.randomUUID` 가 없는 환경도 있어 Math.random 으로 만듭니다 — 비밀 키가 아니라
+ *  '이 기기' 를 구분하는 값입니다. 로그인 계정과는 무관합니다.)
+ */
+export async function ensureBoardVoterId() {
+  const saved = await loadBoardVoterId();
+  if (saved) return saved;
+  let id = '';
+  try {
+    if (typeof crypto !== 'undefined' && crypto && typeof crypto.randomUUID === 'function') {
+      id = crypto.randomUUID();
+    }
+  } catch (e) {
+    id = '';
+  }
+  if (!id) {
+    const hex = () => Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0');
+    id = [hex(), hex().slice(0, 4), '4' + hex().slice(0, 3), hex(), hex() + hex()].join('-');
+  }
+  await saveBoardVoterId(id);
+  return id;
 }
 
 /** v2.10 — 저장 개수 한도 없음 (예전 화면·테스트 호환용 이름) */

@@ -34,6 +34,8 @@ import {
   pinsOfCollection,
 } from '../utils/collections';
 import { buildShareUrl, canNativeShare, nativeShare } from '../utils/shareMap';
+// v2.50.0 — 🤝 공동 컬렉션(보드) · 🗳️ 맛집 투표: 카드 한 줄 요약·코드 검사
+import { BOARD_CODE_LENGTH, boardStatusLine, normalizeBoardCode } from '../utils/boards';
 import { cardShadow, colors, radius, tabBar, typography } from '../theme';
 // v2.42 — 앱이 화면 끝(홈 인디케이터)까지 그리므로 스크롤 끝 여백을 이만큼 더합니다.
 import { useBottomLift } from '../utils/safeArea';
@@ -141,6 +143,11 @@ export default function CollectionsScreen({
   onOpenPin,
   onGoPaste,
   onToast,
+  // v2.50.0 — 🤝 공동 컬렉션(보드) 목록 · 만들기 · 열기 · 코드로 참여
+  boards = [],
+  onCreateBoard,
+  onOpenBoard,
+  onJoinBoard,
   // v2.28.0 — 새 컬렉션 시트가 열렸는지 App 에게 알려 줍니다(하단 탭바를 숨기기 위해).
   onCreateSheetChange,
   // v2.31.0 — 기획전 미리보기 시트도 같은 이유로 위에 알립니다(담기 버튼을 탭바가 덮지 않게).
@@ -176,6 +183,12 @@ export default function CollectionsScreen({
   // v2.31 — 기획전 미리보기 + 담는 중
   const [curatedPreview, setCuratedPreview] = useState(null);
   const [importing, setImporting] = useState(false);
+  // v2.50.0 — 코드로 참여: 입력창 · 확인 중 · 안내 문구
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
+  const [joinError, setJoinError] = useState('');
+  const [joining, setJoining] = useState(false);
+  const [boardBusyId, setBoardBusyId] = useState('');
 
   /** v2.28.0 — 새 컬렉션 시트가 화면 아래를 덮는 동안 하단 탭바는 숨깁니다. */
   useEffect(() => {
@@ -193,6 +206,12 @@ export default function CollectionsScreen({
 
   const list = Array.isArray(collections) ? collections : [];
   const detail = useMemo(() => list.find((c) => c.id === detailId) || null, [list, detailId]);
+  const boardList = Array.isArray(boards) ? boards.filter(Boolean) : [];
+  /** 이 컬렉션으로 이미 만든 보드가 있으면 [공동 보드 열기] 로 바뀝니다. */
+  const detailBoard = useMemo(
+    () => (detail ? boardList.find((b) => b.sourceCollectionId && b.sourceCollectionId === detail.id) || null : null),
+    [boardList, detail]
+  );
   // v2.32.1 — 피드를 숨긴 동안에는 테마 칩도 만들지 않습니다(렌더·연산 모두 0).
   //   `showCuratedFeed` 는 기본값이 위 상수이고, SSR 검사에서만 켜 볼 수 있는 통로입니다.
   const curatedFeedOn = Boolean(showCuratedFeed);
@@ -386,6 +405,59 @@ export default function CollectionsScreen({
     [onShowCollectionOnMap]
   );
 
+  /**
+   * v2.50.0 — 친구와 함께 고르기: 이 컬렉션의 핀으로 공동 보드를 만듭니다.
+   *   이미 만든 보드가 있으면 그 보드를 엽니다(같은 컬렉션에 보드가 여러 개 생기지 않게).
+   */
+  const makeBoard = useCallback(() => {
+    if (!detail) return;
+    if (detailBoard) {
+      if (typeof onOpenBoard === 'function') onOpenBoard(detailBoard);
+      return;
+    }
+    if (!detailPins.length) {
+      if (onToast) onToast('이 컬렉션에 담긴 핀이 없어요 · 먼저 핀을 담아 주세요');
+      return;
+    }
+    if (typeof onCreateBoard !== 'function') return;
+    setBoardBusyId(detail.id);
+    Promise.resolve(onCreateBoard(detail))
+      .then((result) => {
+        if (!result || !result.ok) {
+          if (onToast) onToast((result && result.message) || '공동 보드를 만들지 못했어요');
+        }
+      })
+      .catch(() => {
+        if (onToast) onToast('공동 보드를 만들지 못했어요');
+      })
+      .then(() => setBoardBusyId(''));
+  }, [detail, detailBoard, onCreateBoard, onOpenBoard, onToast, pins]);
+
+  /** v2.50.0 — 코드로 참여 (6자리) */
+  const submitJoin = useCallback(async () => {
+    const code = normalizeBoardCode(joinCode);
+    if (!code) {
+      setJoinError('코드는 영문·숫자 ' + BOARD_CODE_LENGTH + '자리예요');
+      return;
+    }
+    if (typeof onJoinBoard !== 'function') return;
+    setJoining(true);
+    setJoinError('');
+    try {
+      const result = await onJoinBoard(code);
+      if (!result || !result.ok) {
+        setJoinError((result && result.message) || '보드를 찾지 못했어요');
+        return;
+      }
+      setJoinOpen(false);
+      setJoinCode('');
+    } catch (e) {
+      setJoinError('보드를 찾지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+    } finally {
+      setJoining(false);
+    }
+  }, [joinCode, onJoinBoard]);
+
   // ── 상세: 컬렉션에 담긴 핀 / 아직 안 담긴 핀 수 ──────────────────
   const detailPins = useMemo(() => (detail ? pinsOfCollection(detail, pins) : []), [detail, pins]);
   const detailIdSet = useMemo(() => new Set(detail ? detail.pinIds : []), [detail]);
@@ -546,6 +618,111 @@ export default function CollectionsScreen({
               </View>
             )
           ) : null}
+
+          {/* ── v2.50.0 🤝 공동 컬렉션 — 친구·연인과 링크·코드로 함께 고르는 보드 ─────────
+              · 내가 만든 보드 + 링크·코드로 참여한 보드가 여기에 모입니다.
+              · [코드로 참여] 를 누르면 6자리 코드 입력이 열립니다. ── */}
+          <View style={styles.boardsSection} testID="collections-boards">
+            <View style={styles.boardsHead}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.title}>공동 컬렉션</Text>
+                <Text style={styles.sub}>링크·코드로 함께 고르고, 👍 투표로 순위를 정해요</Text>
+              </View>
+              <Pressable
+                style={styles.joinBtn}
+                onPress={() => {
+                  setJoinOpen((open) => !open);
+                  setJoinError('');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="코드로 공동 컬렉션 참여"
+                accessibilityState={{ expanded: joinOpen }}
+                testID="board-join-toggle"
+              >
+                <Ionicons name="keypad-outline" size={14} color={colors.text} />
+                <Text style={styles.joinBtnText}>코드로 참여</Text>
+              </Pressable>
+            </View>
+
+            {joinOpen ? (
+              <View style={styles.joinCard} testID="board-join-card">
+                <TextInput
+                  style={styles.joinInput}
+                  value={joinCode}
+                  onChangeText={(text) => {
+                    setJoinCode(text.toUpperCase());
+                    setJoinError('');
+                  }}
+                  placeholder="참여 코드 6자리"
+                  placeholderTextColor={colors.textMuted}
+                  maxLength={BOARD_CODE_LENGTH + 2}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  returnKeyType="done"
+                  accessibilityLabel="공동 컬렉션 참여 코드"
+                  testID="board-join-input"
+                />
+                <Pressable
+                  style={[styles.joinSubmit, joining && styles.actionDisabled]}
+                  onPress={submitJoin}
+                  disabled={joining}
+                  accessibilityRole="button"
+                  accessibilityLabel="참여 코드로 보드 열기"
+                  testID="board-join-submit"
+                >
+                  <Text style={styles.joinSubmitText}>{joining ? '찾는 중…' : '참여'}</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            {!!joinError && (
+              <Text style={styles.joinError} testID="board-join-error">
+                {joinError}
+              </Text>
+            )}
+
+            {!boardList.length ? (
+              <View style={styles.boardEmpty} testID="board-empty">
+                <View style={styles.boardEmptyIcon}>
+                  <Ionicons name="people-outline" size={20} color={colors.brand} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.boardEmptyTitle}>아직 공동 컬렉션이 없어요</Text>
+                  <Text style={styles.boardEmptySub}>
+                    컬렉션을 열고 [친구와 함께 고르기]를 누르면 맛집 투표 보드가 만들어져요.
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              boardList.map((board) => (
+                <Pressable
+                  key={board.id}
+                  style={styles.boardCard}
+                  onPress={() => onOpenBoard && onOpenBoard(board)}
+                  accessibilityRole="button"
+                  accessibilityLabel={board.title + ' 공동 보드 열기'}
+                  testID={'board-card-' + board.id}
+                >
+                  <View style={[styles.boardEmojiWrap, { backgroundColor: board.color + '1F' }]}>
+                    <Text style={styles.boardEmoji}>{board.emoji}</Text>
+                  </View>
+                  <View style={styles.boardBody}>
+                    <Text style={styles.boardTitle} numberOfLines={1}>
+                      {board.title}
+                    </Text>
+                    <Text style={styles.boardSub} numberOfLines={1}>
+                      {boardStatusLine(board)}
+                    </Text>
+                  </View>
+                  <View style={styles.boardCodeChip}>
+                    <Text style={styles.boardCodeText} numberOfLines={1}>
+                      {board.shareId ? board.code : '기기만'}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={15} color={colors.textMuted} />
+                </Pressable>
+              ))
+            )}
+          </View>
 
           <View style={styles.headRow}>
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -736,6 +913,32 @@ export default function CollectionsScreen({
                   <Text style={styles.actionText}>{editing ? '취소' : '수정'}</Text>
                 </Pressable>
               </View>
+
+              {/* v2.50.0 — 🤝 친구와 함께 고르기: 이 컬렉션의 핀으로 공동 보드(맛집 투표)를 만듭니다. */}
+              <Pressable
+                style={[styles.boardCreateBtn, !detailPins.length && styles.actionDisabled]}
+                onPress={makeBoard}
+                accessibilityRole="button"
+                accessibilityLabel={detailBoard ? '공동 보드 열기' : '친구와 함께 고르기 — 공동 보드 만들기'}
+                testID="collection-board-create"
+              >
+                <Ionicons name="people" size={15} color={colors.white} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.boardCreateTitle} numberOfLines={1}>
+                    {detailBoard ? '공동 보드 열기 · ' + detailBoard.code : '친구와 함께 고르기'}
+                  </Text>
+                  <Text style={styles.boardCreateSub} numberOfLines={1}>
+                    {detailBoard
+                      ? '링크·코드로 들어온 사람들의 👍 투표를 봐요'
+                      : '링크·코드로 건네고 👍 투표로 순위를 정해요'}
+                  </Text>
+                </View>
+                {boardBusyId === detail.id ? (
+                  <Text style={styles.boardCreateBusy}>만드는 중…</Text>
+                ) : (
+                  <Ionicons name="chevron-forward" size={15} color={colors.white} />
+                )}
+              </Pressable>
 
               {editing ? (
                 <View style={styles.editBox} testID="collection-edit-form">
@@ -1015,6 +1218,124 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 2,
   },
+  // ── v2.50.0 🤝 공동 컬렉션
+  boardsSection: {
+    gap: 8,
+    paddingBottom: 4,
+  },
+  boardsHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  joinBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  joinBtnText: { fontSize: 11, fontWeight: '800', color: colors.text },
+  joinCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  joinInput: {
+    flex: 1,
+    minWidth: 0,
+    height: 42,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.card,
+    paddingHorizontal: 11,
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: 2,
+    color: colors.text,
+  },
+  joinSubmit: {
+    paddingHorizontal: 16,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: colors.charcoal,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  joinSubmitText: { color: colors.white, fontSize: 12.5, fontWeight: '800' },
+  joinError: { fontSize: 10.5, fontWeight: '700', color: '#B45309', paddingHorizontal: 2 },
+  boardEmpty: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: radius.lg,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderStyle: 'dashed',
+  },
+  boardEmptyIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: colors.brandSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  boardEmptyTitle: { fontSize: 12.5, fontWeight: '800', color: colors.text },
+  boardEmptySub: { ...typography.tiny, fontSize: 10.5, lineHeight: 15, marginTop: 2 },
+  boardCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: radius.lg,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  boardEmojiWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  boardEmoji: { fontSize: 18 },
+  boardBody: { flex: 1, minWidth: 0 },
+  boardTitle: { ...typography.body, fontSize: 13.5, fontWeight: '800' },
+  boardSub: { ...typography.tiny, fontSize: 10.5, marginTop: 2 },
+  boardCodeChip: {
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 7,
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  boardCodeText: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6, color: colors.brandDark },
+  boardCreateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: radius.lg,
+    backgroundColor: colors.brand,
+  },
+  boardCreateTitle: { color: colors.white, fontSize: 12.5, fontWeight: '800' },
+  boardCreateSub: { color: 'rgba(255,255,255,0.86)', fontSize: 10.5, fontWeight: '600', marginTop: 1 },
+  boardCreateBusy: { color: colors.white, fontSize: 10.5, fontWeight: '800' },
   title: {
     ...typography.h2,
     fontSize: 19,
