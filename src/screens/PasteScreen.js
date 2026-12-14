@@ -535,12 +535,15 @@ export default function PasteScreen({
       ? 'search'
       : parseUrl(sourceUrl).platform || 'instagram';
     // v2.33.4 — ✅ 가봤어요를 체크했으면 **이번에 저장하는 모든 핀**이 방문 완료로 저장됩니다.
+    // v2.49.0 — 📷 저장 화면 맨 위에 보이던 원본 썸네일(영상 그림·올린 사진)을 핀에 함께 저장합니다.
+    //   (핀 상세·목록에서 같은 그림을 다시 보여 주기 위해 — 그림이 없으면 빈 문자열)
     const built = buildResultPins(selectedCandidates, {
       category: saveCategory,
       sourceUrl,
       platform,
       memo,
       visited,
+      thumbnail: String((meta && meta.thumbnail) || ''),
     });
     if (!built.length) {
       setError('저장할 장소 정보가 비어 있어요. 후보를 다시 골라 주세요.');

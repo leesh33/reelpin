@@ -22,6 +22,7 @@ import { buildPin } from './pins';
  *   · platform   … 'instagram' | 'youtube' | 'search' | 'photo' …
  *   · memo       … 한줄 메모 (선택)
  *   · visited    … ✅ 가봤어요 체크 여부
+ *   · thumbnail  … v2.49.0 📷 원본 썸네일 주소 (og:image · 유튜브 썸네일 · 올린 사진)
  *   · now        … 저장 시각 (검사에서 고정값을 넣기 위한 옵션)
  * @returns {Array<object>} 저장할 핀 목록 (이름이 없어 만들 수 없는 후보는 빠짐)
  */
@@ -43,6 +44,8 @@ export function buildResultPins(candidates, options = {}) {
         platform: options.platform || 'instagram',
         memo: options.memo,
         visited,
+        // v2.49.0 — 📷 원본 썸네일 (같은 링크에서 저장한 여러 곳이 같은 대표 그림을 씁니다)
+        thumbnail: options.thumbnail || '',
         now,
         // 한 번에 여러 곳을 저장해도 id 가 겹치지 않게 순번을 붙입니다.
         id: 'pin-' + base + '-' + index,

@@ -32,43 +32,64 @@ export function searchTokens(query) {
     .filter(Boolean);
 }
 
-/** 핀 하나가 검색되는 글자들 — 가게명·지역·주소·분류(옛 이름 포함)·메뉴태그·한줄 메모 */
+/** 핀 하나가 검색되는 글자들 — 가게명·지역·주소·분류(옛 이름 포함)·메뉴태그·한줄 메모·로그북 한줄평 */
 export function pinSearchFields(pin) {
   if (!pin) return [];
   const tags = Array.isArray(pin.menuTags) ? pin.menuTags : [];
   const category = String(pin.category == null ? '' : pin.category);
   const fields = [pin.name, pin.area, pin.address, category, mapLegacyCategory(category), pin.memo];
-  return fields.concat(tags).filter((field) => field != null && String(field).trim() !== '');
+  // v2.49.0 — 📖 로그북에 남긴 한줄평도 검색에 걸립니다 ('브런치' → 그날 기록한 핀)
+  const visits = pinVisits(pin);
+  const visitMemos = visits.map((visit) => (visit && visit.memo) || '');
+  return fields.concat(tags, visitMemos).filter((field) => field != null && String(field).trim() !== '');
 }
 
 // ─────────────────────────────────────────────────────────────
-// ✅ 방문 상태 필터 — 지도·목록 상단의 '전체 / 미방문 / 가봤어요'
+// ✅ 방문 상태 필터 — 지도·목록 상단의 '전체 / 미방문 / 가봤어요 / 로그북'
+//   v2.49.0 — 📖 `로그북` 추가: 방문 기록(날짜·한줄평·동행)을 남긴 곳만 모아 봅니다.
+//     · 지도 상단 칩에는 그리지 않고(자리 부족) **목록 보기**에서만 보입니다.
+//     · `가봤어요` 는 기록만 있는 핀도 포함합니다(기록이 있으면 다녀온 곳).
 // ─────────────────────────────────────────────────────────────
 export const VISIT_ALL = '전체';
 export const VISIT_TODO = '미방문';
 export const VISIT_DONE = '가봤어요';
-/** 화면에 그리는 순서 (전체 → 미방문 → 가봤어요) */
+export const VISIT_LOGBOOK = '로그북';
+/** 지도·목록 상단의 기본 세 칸 (전체 → 미방문 → 가봤어요) */
 export const VISIT_FILTERS = [VISIT_ALL, VISIT_TODO, VISIT_DONE];
+/** 목록 보기의 네 칸 — 기본 세 칸 + 📖 로그북 (지도 상단은 자리가 없어 세 칸 그대로) */
+export const VISIT_LOG_FILTERS = VISIT_FILTERS.concat([VISIT_LOGBOOK]);
 
 /** 모르는 값·빈 값은 '전체' 로 (칩이 사라지지 않게) */
 export function normalizeVisitFilter(value) {
-  return VISIT_FILTERS.indexOf(value) >= 0 ? value : VISIT_ALL;
+  return VISIT_LOG_FILTERS.indexOf(value) >= 0 ? value : VISIT_ALL;
+}
+
+/** 핀에 남긴 방문 기록 (없으면 빈 배열) */
+export function pinVisits(pin) {
+  return pin && Array.isArray(pin.visits) ? pin.visits : [];
+}
+
+/** 다녀온 곳인가? (✅ 체크 또는 📖 기록) */
+export function pinIsVisited(pin) {
+  return Boolean(pin) && (pin.visited === true || pinVisits(pin).length > 0);
 }
 
 /** 핀 하나가 방문 필터에 맞는가? (값이 없던 예전 핀 = 미방문) */
 export function matchesVisit(pin, visit) {
   const filter = normalizeVisitFilter(visit);
   if (filter === VISIT_ALL) return true;
-  const visited = Boolean(pin) && pin.visited === true;
+  if (filter === VISIT_LOGBOOK) return pinVisits(pin).length > 0;
+  const visited = pinIsVisited(pin);
   return filter === VISIT_DONE ? visited : !visited;
 }
 
-/** '{전체:N, 미방문:N, 가봤어요:N}' — 칩 옆 숫자 */
+/** '{전체:N, 미방문:N, 가봤어요:N, 로그북:N}' — 칩 옆 숫자 */
 export function countByVisit(pins, options = {}) {
   const list = Array.isArray(pins) ? pins.filter(Boolean) : [];
   const base = typeof options.base === 'function' ? list.filter(options.base) : list;
-  const done = base.filter((pin) => pin.visited === true).length;
-  return { [VISIT_ALL]: base.length, [VISIT_TODO]: base.length - done, [VISIT_DONE]: done };
+  const done = base.filter((pin) => pinIsVisited(pin)).length;
+  const logbook = base.filter((pin) => pinVisits(pin).length > 0).length;
+  return { [VISIT_ALL]: base.length, [VISIT_TODO]: base.length - done, [VISIT_DONE]: done, [VISIT_LOGBOOK]: logbook };
 }
 
 /** 방문 필터만 적용한 목록 */
@@ -114,8 +135,7 @@ export function filterAndSearchPins(pins, options = {}) {
   return base.filter((pin) => pinMatchesSearch(pin, query));
 }
 
-/** 핀의 저장 시각(ms). 값이 없거나 깨졌으면 0 (가장 오래된 것으로 취급) */
-export function pinTimestamp(pin) {
+/** 핀의 저장 시각(ms). 값이 없거나 깨졌으면 0 (가장 오래된 것으로 취급) */export function pinTimestamp(pin) {
   const time = Date.parse(String((pin && pin.createdAt) || ''));
   return Number.isFinite(time) ? time : 0;
 }

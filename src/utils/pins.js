@@ -24,7 +24,15 @@
  *   · visitedAt               … 방문 체크를 한 시각(ISO). 체크를 풀면 빈 문자열
  *   · memo                    … 📝 한줄 메모 ("아기의자 있음 · 웨이팅 20분" 등)
  *   예전에 저장된 핀에는 이 필드가 없으므로 `normalizePin` 이 기본값을 채웁니다.
+ *
+ * v2.49.0 에서 핀에 새로 붙는 필드 (기기 로컬 전용 — 클라우드 스키마는 그대로)
+ *   · thumbnail … 📷 릴스·쇼츠 원본 썸네일 주소 (og:image · 유튜브 썸네일 · 올린 사진 data URL)
+ *                 없으면 상세 시트가 그리지 않고, 유튜브 링크면 주소를 만들어 씁니다(utils/pinMedia)
+ *   · visits    … 📖 재방문 로그북 — 방문 하나 = { id, visitedOn, memo, companion, again, createdAt }
+ *                 기록이 있으면 `visited` 도 true (utils/visitLog 가 규칙을 갖습니다)
  */
+import { normalizeThumbnail } from './pinMedia';
+import { normalizeVisitLog } from './visitLog';
 
 /**
  * v2.45 — 예전 버전이 기기에 저장해 둔 **예시(샘플) 핀**인지.
@@ -94,6 +102,10 @@ export function buildPin(candidate, options = {}) {
     visited: options.visited === true,
     visitedAt: options.visited === true ? now.toISOString() : '',
     memo: normalizeMemo(options.memo != null ? options.memo : candidate.memo),
+    // v2.49.0 — 📷 원본 썸네일 (저장 화면이 읽어 둔 og:image · 유튜브 썸네일 · 올린 사진)
+    thumbnail: normalizeThumbnail(options.thumbnail != null ? options.thumbnail : candidate.thumbnail),
+    // v2.49.0 — 📖 재방문 로그북 (저장 시점에는 비어 있는 것이 보통입니다)
+    visits: normalizeVisitLog(candidate.visits),
     // v2.20 — 영업시간 스냅샷 (추출 단계에서는 없습니다 — 상세를 열 때 채워집니다)
     hours: candidate.hours && typeof candidate.hours === 'object' ? candidate.hours : null,
     hoursCheckedAt: '',
@@ -110,9 +122,14 @@ export function normalizeMemo(value) {
     .trim();
 }
 
-/** ✅ 방문 완료 여부 (값이 없던 예전 핀은 미방문) */
+/**
+ * ✅ 방문 완료 여부 — `visited` 이거나 **방문 기록(로그북)이 하나라도** 있으면 방문 완료.
+ * (값이 없던 예전 핀은 미방문)
+ */
 export function isVisited(pin) {
-  return Boolean(pin) && pin.visited === true;
+  if (!pin) return false;
+  if (pin.visited === true) return true;
+  return Array.isArray(pin.visits) && pin.visits.length > 0;
 }
 
 /**
@@ -122,6 +139,7 @@ export function isVisited(pin) {
  */
 export function normalizePin(pin) {
   if (!pin || !pin.name) return null;
+  const visits = normalizeVisitLog(pin.visits);
   return {
     ...pin,
     area: pin.area || '',
@@ -138,9 +156,13 @@ export function normalizePin(pin) {
     platform: pin.platform || 'instagram',
     note: pin.note || '',
     // v2.10 — v2.9 이하에서 저장된 핀에는 없습니다. 화면이 기대하는 기본값을 채웁니다.
-    visited: pin.visited === true,
-    visitedAt: pin.visited === true ? String(pin.visitedAt || '') : '',
+    // v2.49.0 — 방문 기록이 있으면 그 핀은 방문 완료입니다(가장 최근 방문 날짜가 visitedAt).
+    visited: pin.visited === true || visits.length > 0,
+    visitedAt: pin.visited === true ? String(pin.visitedAt || '') : visits.length ? visits[0].visitedOn + 'T12:00:00' : '',
     memo: normalizeMemo(pin.memo),
+    // v2.49.0 — 📷 원본 썸네일 · 📖 재방문 로그북 (예전 핀은 빈 값 → 화면이 그리지 않음)
+    thumbnail: normalizeThumbnail(pin.thumbnail),
+    visits,
     // v2.20 — v2.19 이하에서 저장된 핀에는 없습니다. (없으면 null → '영업시간 미확인')
     hours: pin.hours && typeof pin.hours === 'object' ? pin.hours : null,
     hoursCheckedAt: String(pin.hoursCheckedAt || ''),

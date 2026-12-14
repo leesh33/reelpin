@@ -125,6 +125,9 @@ export default function MapScreen({
   onDeletePin,
   onTogglePinVisited,
   onChangePinMemo,
+  // v2.49.0 — 📖 로그북: 방문 기록 추가/삭제 (App 이 기기에 저장 · visited 는 클라우드로도)
+  onAddPinVisit,
+  onRemovePinVisit,
   // v2.20 — 매장 상세(영업시간·추천 메뉴)를 확인해 핀에 저장 (App 이 로컬에 보관)
   onSavePinHours,
   onToast,
@@ -1872,6 +1875,8 @@ export default function MapScreen({
             onDelete={onDeletePin}
             onToggleVisited={onTogglePinVisited}
             onChangeMemo={onChangePinMemo}
+            onAddPinVisit={onAddPinVisit}
+            onRemovePinVisit={onRemovePinVisit}
             onShowOnMap={showPinOnMap}
             onToast={onToast}
             readOnly={selectedIsShared}

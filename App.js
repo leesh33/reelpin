@@ -53,6 +53,8 @@ import {
   saveAlerts,
 } from './src/storage';
 import { findExistingPin, normalizePins, persistablePins, planPinAddition, withPlaceHours } from './src/utils/pins';
+// v2.49.0 — 📖 재방문 로그북 (방문 기록 추가·삭제)
+import { addVisitToPin, removeVisitFromPin } from './src/utils/visitLog';
 import {
   addCategory,
   allCategories,
@@ -926,6 +928,45 @@ function AppShell() {
   );
 
   /**
+   * v2.49.0 — 📖 로그북: 방문 기록 남기기.
+   *   · 기록은 **기기 저장**(AsyncStorage/localStorage)에 남고, `visited`/`visitedAt` 는
+   *     클라우드에도 함께 갑니다(다른 기기에서도 ✓ 가봤어요로 보입니다).
+   *   · 가장 최근 방문이 핀의 방문 날짜가 됩니다.
+   */
+  const handleAddPinVisit = useCallback(
+    (pinId, entry) => {
+      if (!pinId || !entry) return null;
+      const target = (pinsRef.current || []).find((p) => p && p.id === pinId);
+      if (!target) return null;
+      const updated = normalizePins([addVisitToPin(target, entry)])[0];
+      if (!updated) return null;
+      const updatedList = pinsRef.current.map((p) => (p && p.id === pinId ? updated : p));
+      pinsRef.current = updatedList;
+      setPins(updatedList);
+      pushPinsToCloud([updated]);
+      return updated;
+    },
+    [pushPinsToCloud]
+  );
+
+  /** v2.49.0 — 📖 로그북: 방문 기록 지우기 (마지막 기록을 지우면 가봤어요도 해제) */
+  const handleRemovePinVisit = useCallback(
+    (pinId, visitId) => {
+      if (!pinId || !visitId) return null;
+      const target = (pinsRef.current || []).find((p) => p && p.id === pinId);
+      if (!target) return null;
+      const updated = normalizePins([removeVisitFromPin(target, visitId)])[0];
+      if (!updated) return null;
+      const updatedList = pinsRef.current.map((p) => (p && p.id === pinId ? updated : p));
+      pinsRef.current = updatedList;
+      setPins(updatedList);
+      pushPinsToCloud([updated]);
+      return updated;
+    },
+    [pushPinsToCloud]
+  );
+
+  /**
    * v2.20 — 매장 상세에서 확인한 영업시간을 핀에 저장합니다. (기기 로컬 전용)
    *   · 클라우드 스키마에 hours 컬럼이 없으므로 push 하지 않습니다. (updatedAt 도 그대로)
    *   · 화면(상세 시트 배지·500m 배너)이 곧바로 다시 그려집니다.
@@ -1519,6 +1560,8 @@ function AppShell() {
               onDeletePin={handleDeletePin}
               onTogglePinVisited={handleTogglePinVisited}
               onChangePinMemo={handleSavePinMemo}
+              onAddPinVisit={handleAddPinVisit}
+              onRemovePinVisit={handleRemovePinVisit}
               onSavePinHours={handleSavePinHours}
               onToast={showToast}
               sharedPins={sharedPins}

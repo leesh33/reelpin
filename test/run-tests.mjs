@@ -456,6 +456,19 @@ if (!only || only === 'build22') {
   });
 }
 
+if (!only || only === 'logbook') {
+  // v2.49.0 — 📷 원본 썸네일 · ✨ 분위기 자동 태그 · 📖 재방문 로그북:
+  //   핀 모델(thumbnail·visits) · 태그 규칙 · 기록 CRUD/요약 · 로그북 필터 · 동기화 보존 ·
+  //   상세 시트/목록 화면(SSR) · App·MapScreen·PasteScreen 배선
+  failed += await runSuite({
+    name: '원본 썸네일·자동 태그·재방문 로그북 테스트',
+    entry: 'logbook-test.jsx',
+    out: 'logbook-test.cjs',
+    format: 'cjs',
+    alias: aliasFor('react-native-web'),
+  });
+}
+
 if (!only || only === 'ssr') {
   failed += await runSuite({
     name: '화면 렌더 스모크 테스트',

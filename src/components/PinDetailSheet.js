@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,6 +11,11 @@ import { formatDistance } from '../services/location';
 import InAppPlaceModal from './InAppPlaceModal';
 import ProviderBadges from './ProviderBadge';
 import CategoryPicker from './CategoryPicker';
+// v2.49.0 — 📷 원본 썸네일 · ✨ 분위기 자동 태그 · 📖 재방문 로그북
+import VisitLogbookCard from './VisitLogbookCard';
+import { thumbnailUrlFor } from '../utils/pinMedia';
+import { deriveAutoTags } from '../utils/pinTags';
+import { normalizeVisitLog } from '../utils/visitLog';
 import {
   DEFAULT_CATEGORIES,
   allCategories,
@@ -69,6 +74,9 @@ export default function PinDetailSheet({
   onAddCategory,
   onToggleVisited,
   onChangeMemo,
+  // v2.49.0 📖 재방문 로그북 — 방문 기록 추가/삭제 (지도 화면이 App 의 저장 함수로 넘깁니다)
+  onAddPinVisit,
+  onRemovePinVisit,
   // v2.25.0 — 🗺️ 지도에서 보기: 시트를 닫고 지도 탭에서 이 핀 위치로 이동(실제 이동은 지도 화면이 함)
   onShowOnMap,
 }) {
@@ -80,6 +88,8 @@ export default function PinDetailSheet({
   const [memoDraft, setMemoDraft] = useState(String((pin && pin.memo) || ''));
   /** v2.44 — 핀 삭제 2단계 확인 (한 번 누르면 바로 지워지던 것을 확인 한 번 거치게) */
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // v2.49.0 — 📷 원본 썸네일 주소가 깨졌으면(만료된 CDN 등) 그림 없이 둡니다.
+  const [thumbBroken, setThumbBroken] = useState(false);
 
   // ── v2.34.0 · 아래로 쓸어내려 닫기 ─────────────────────────────
   //   · 손가락이 내려간 만큼 시트가 따라 내려오고(translateY), 손을 뗐을 때
@@ -183,6 +193,7 @@ export default function PinDetailSheet({
   useEffect(() => {
     setMemoDraft(String((pin && pin.memo) || ''));
     setConfirmDelete(false);
+    setThumbBroken(false);
   }, [pin && pin.id, pin && pin.memo]);
 
   if (!pin) return null;
@@ -213,6 +224,10 @@ export default function PinDetailSheet({
   // v2.10 — ✅ 가봤어요 · 📝 한줄 메모
   const visited = pin.visited === true;
   const savedMemo = String(pin.memo || '');
+  // v2.49.0 — 📖 로그북(방문 기록) · 📷 원본 썸네일 · ✨ 분위기 자동 태그
+  const visitLog = normalizeVisitLog(pin.visits);
+  const heroImage = thumbBroken ? '' : thumbnailUrlFor(pin);
+  const autoTags = deriveAutoTags(pin);
   // v2.20 — 매장 영업 상태. hours 가 없으면 **추측하지 않고** '영업시간 미확인' 으로만 둡니다.
   const opening = evaluateOpening(pin.hours || null);
   const openingKnown = hasConfirmedHours(pin.hours || null);
@@ -352,6 +367,38 @@ export default function PinDetailSheet({
           scrollYRef.current = Number.isFinite(y) ? y : 0;
         }}
       >
+        {/* v2.49.0 — 📷 릴스·쇼츠 **원본 썸네일**. 그림이 없으면 자리를 차지하지 않습니다.
+            (예: 가게명으로 찾기 · 그림을 못 읽은 릴스) 누르면 원본 릴스가 열립니다. */}
+        {!!heroImage && (
+          <Pressable
+            style={styles.heroCard}
+            onPress={() => {
+              if (pin.sourceUrl) openSource(pin.sourceUrl);
+            }}
+            disabled={!pin.sourceUrl}
+            accessibilityRole={pin.sourceUrl ? 'link' : 'image'}
+            accessibilityLabel={pin.sourceUrl ? '원본 릴스 열기' : '원본 썸네일'}
+            testID="pin-thumbnail"
+          >
+            <Image
+              source={{ uri: heroImage }}
+              style={styles.heroImage}
+              resizeMode="cover"
+              onError={() => setThumbBroken(true)}
+              accessibilityIgnoresInvertColors
+            />
+            <View style={styles.heroScrim} pointerEvents="none" />
+            <View style={styles.heroFoot} pointerEvents="none">
+              <View style={styles.heroPlatformPill}>
+                <Text style={styles.heroPlatform} numberOfLines={1}>
+                  {platform}
+                </Text>
+              </View>
+              {!!pin.sourceUrl && <Ionicons name="open-outline" size={11} color="rgba(255,255,255,0.9)" />}
+            </View>
+          </Pressable>
+        )}
+
         <View style={styles.chipRow}>
           <View
             style={[
@@ -381,6 +428,18 @@ export default function PinDetailSheet({
             </View>
           )}
         </View>
+
+        {/* v2.49.0 — ✨ 분위기·테마 자동 태그 — 메모·특징 태그·방문 기록에 **적힌 것만** 붙습니다. */}
+        {autoTags.length > 0 && (
+          <View style={styles.autoTagRow} testID="pin-auto-tags">
+            <Text style={styles.autoTagSpark}>✨</Text>
+            {autoTags.map((tag) => (
+              <View key={tag} style={styles.autoTag}>
+                <Text style={styles.autoTagText}>{'#' + tag}</Text>
+              </View>
+            ))}
+          </View>
+        )}
 
         {/* v2.20 — 🟢 영업 중 / 🟠 브레이크타임 (17:00까지) / 🔴 오늘 휴무 / ⚪ 영업 종료
             + 오늘 영업시간·브레이크타임 요약. 영업시간이 확인되지 않은 매장은 지어내지 않고
@@ -468,7 +527,7 @@ export default function PinDetailSheet({
             → 미방문일 때도 **빈 체크박스 + `가봤어요`** 로 보이고(라벨이 '아직 안 가봤어요' 로
               뒤집혀 보이지 않게), 체크하면 초록 박스 + `가봤어요 (방문 완료)`. 저장값은 그대로
               `visited` true/false → 지도·목록의 ✓ 표시와 항상 같습니다. */}
-        {!readOnly && (
+        {!readOnly && visitLog.length === 0 && (
           <Pressable
             style={[styles.visitBtn, visited && styles.visitBtnOn]}
             onPress={handleToggleVisited}
@@ -493,6 +552,18 @@ export default function PinDetailSheet({
             </View>
             <Text style={[styles.visitAction, visited && styles.visitActionOn]}>{visited ? '해제' : '체크'}</Text>
           </Pressable>
+        )}
+
+        {/* v2.49.0 — 📖 재방문 로그북 — 방문 기록(날짜·한줄평·누구와·또 갈래요)이 쌓이는 자리.
+            기록이 있으면 그 자체가 '가봤어요' 표시입니다(위 체크 카드는 기록이 없을 때만). */}
+        {(!readOnly || visitLog.length > 0) && (
+          <VisitLogbookCard
+            pin={pin}
+            readOnly={readOnly}
+            onAddVisit={onAddPinVisit}
+            onRemoveVisit={onRemovePinVisit}
+            onToast={onToast}
+          />
         )}
 
         {/* v2.10 — 📝 한줄 메모 (추천 메뉴·아기의자·웨이팅 팁) */}
@@ -808,6 +879,70 @@ const styles = StyleSheet.create({
     // v2.28.0 — 상세 시트가 열려 있는 동안 하단 탭바(알약)는 숨겨지므로(App), 예전처럼
     //   `tabBar.floatTop + 10`(76px) 만큼 비워 둘 필요가 없습니다. 손끝 여백만 남깁니다.
     paddingBottom: 24,
+  },
+  // v2.49.0 — 📷 원본 썸네일 (16:9) · ✨ 자동 태그
+  heroCard: {
+    marginTop: 2,
+    marginBottom: 10,
+    height: 158,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: colors.lineSoft,
+  },
+  heroImage: {
+    width: '100%',
+    height: '100%',
+  },
+  heroScrim: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: 42,
+    backgroundColor: 'rgba(15,23,42,0.34)',
+  },
+  heroFoot: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    top: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  heroPlatformPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(15,23,42,0.55)',
+  },
+  heroPlatform: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: colors.white,
+  },
+  autoTagRow: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  autoTagSpark: {
+    fontSize: 10.5,
+  },
+  autoTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: colors.brandSoft,
+    borderWidth: 1,
+    borderColor: colors.brandSoft2,
+  },
+  autoTagText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: colors.brandDark,
   },
   chipRow: {
     flexDirection: 'row',

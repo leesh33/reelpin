@@ -8,6 +8,9 @@
  *     없으면 최신순** 카드 목록으로 (정렬 규칙은 utils/searchPins.js)
  *   · 각 행 = 분류 색 점 + 분류 배지 + 가게 이름 + 지역/주소 + 내 위치와의 거리
  *   · v2.10 — 가봤어요 핀은 `✓ 방문완료` 배지, 메모가 있으면 한 줄 미리보기
+ *   · v2.49.0 — 📷 **원본 썸네일**(46px)이 행 왼쪽에 서고(그림이 없으면 분류 아이콘 타일),
+ *     📖 로그북에 기록이 있으면 `📖 2회 방문 · 최근 12.14 · 연인` 한 줄이 붙습니다.
+ *     방문 상태 칩에도 `📖 로그북` 이 더해져 **기록을 남긴 곳만** 모아 볼 수 있습니다.
  *   · 행을 누르면 그 핀의 상세 시트가 열립니다 (지도로 돌아가지 않아도 됨)
  *   · 검색 결과가 없으면 빈 상태 안내 ([검색어 지우기])
  *   · v2.19.1 — 지도의 `☰ 목록` 버튼으로 열리면 **내 정보·돋보기·알림 모음과 같은 레이어 팝업**
@@ -16,14 +19,17 @@
  *   · v2.24.0 — 헤더 안의 `지도 보기` 버튼을 없앴습니다. 시트 헤더 ✕ 나 바깥 탭으로 닫으면
  *     바로 지도로 돌아가므로 같은 일을 하는 버튼이 두 개였습니다.
  */
-import React, { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 import FilterChips from './FilterChips';
 import VisitFilterChips from './VisitFilterChips';
 import PinSearchBar from './PinSearchBar';
 import { colors, cardShadow, radius, tabBar, typography } from '../theme';
+// v2.49.0 — 📷 원본 썸네일 · 📖 로그북 미리보기
+import { categoryIconName, thumbnailUrlFor } from '../utils/pinMedia';
+import { normalizeVisitLog, visitSummary } from '../utils/visitLog';
 import {
   categoryTextColor,
   categoryTint,
@@ -31,10 +37,36 @@ import {
   mapLegacyCategory,
 } from '../utils/categories';
 import { pinDistanceMeters } from '../utils/pins';
-import { listSortLabel, sortPinsForList, usableOrigin } from '../utils/searchPins';
+import { listSortLabel, sortPinsForList, usableOrigin, VISIT_DONE, VISIT_LOGBOOK, VISIT_TODO } from '../utils/searchPins';
 import { formatDistance } from '../services/location';
 // v2.36.0 — 목록 보기 레이어 팝업: 본문 스크롤이 맨 위일 때 헤더처럼 아래로 당겨 닫기
 import { useSheetBodyScroll } from './useSheetSwipeDismiss';
+
+/**
+ * v2.49.0 — 📷 목록 행의 원본 썸네일 (46px).
+ *   · 그림이 없거나 주소가 깨졌으면 분류 색 틴트 타일 + 분류 아이콘 (빈 회색 상자 방지)
+ */
+function PinRowThumb({ pin, color, categories }) {
+  const [broken, setBroken] = useState(false);
+  const uri = broken ? '' : thumbnailUrlFor(pin);
+  return (
+    <View style={[styles.thumb, { borderColor: color + '55' }]} testID={'pin-thumb-' + pin.id}>
+      {uri ? (
+        <Image
+          source={{ uri }}
+          style={styles.thumbImage}
+          resizeMode="cover"
+          onError={() => setBroken(true)}
+          accessibilityIgnoresInvertColors
+        />
+      ) : (
+        <View style={[styles.thumbFallback, { backgroundColor: categoryTint(pin.category, categories, 0.14) }]}>
+          <Ionicons name={categoryIconName(pin.category)} size={17} color={color} />
+        </View>
+      )}
+    </View>
+  );
+}
 
 export default function PinListView({
   pins = [],
@@ -92,6 +124,7 @@ export default function PinListView({
             counts={visitCounts}
             onDark={false}
             showAll={false}
+            showLogbook
             rowLabel="방문"
           />
         </View>
@@ -120,6 +153,10 @@ export default function PinListView({
             const tags = Array.isArray(pin.menuTags) ? pin.menuTags.slice(0, 3) : [];
             const visited = pin.visited === true;
             const memo = String(pin.memo || '').trim();
+            // v2.49.0 — 📖 로그북 요약 (최근 방문 + 그날 누구와)
+            const log = normalizeVisitLog(pin.visits);
+            const visitInfo = visitSummary(log);
+            const latestCompanion = log.length ? String(log[0].companion || '') : '';
             return (
               <Pressable
                 key={pin.id}
@@ -133,7 +170,8 @@ export default function PinListView({
                 accessibilityLabel={pin.name + ', ' + category + (place ? ', ' + place : '')}
                 testID={'pin-row-' + pin.id}
               >
-                <View style={[styles.dot, { backgroundColor: color }]} testID={'pin-dot-' + pin.id} />
+                <View style={[styles.colorBar, { backgroundColor: color }]} testID={'pin-dot-' + pin.id} />
+                <PinRowThumb pin={pin} color={color} categories={categories} />
                 <View style={styles.rowBody}>
                   <View style={styles.rowTop}>
                     <Text style={styles.name} numberOfLines={1}>
@@ -169,6 +207,19 @@ export default function PinListView({
                       {tags.join(' · ')}
                     </Text>
                   )}
+                  {/* v2.49.0 — 📖 로그북 미리보기 (최근 방문·횟수·그날 누구와) */}
+                  {visitInfo.count > 0 && (
+                    <View style={styles.logbookLine} testID={'pin-logbook-preview-' + pin.id}>
+                      <Text style={styles.logbookText} numberOfLines={1}>
+                        {'📖 ' + visitInfo.line}
+                      </Text>
+                      {!!latestCompanion && (
+                        <View style={styles.logbookChip}>
+                          <Text style={styles.logbookChipText}>{latestCompanion}</Text>
+                        </View>
+                      )}
+                    </View>
+                  )}
                   {/* v2.10 — 📝 한줄 메모 미리보기 */}
                   {!!memo && (
                     <Text style={styles.memo} numberOfLines={1} testID={'pin-memo-preview-' + pin.id}>
@@ -192,9 +243,11 @@ export default function PinListView({
                 ? '검색 결과가 없어요'
                 : total === 0
                 ? '아직 저장한 핀이 없어요'
-                : visitFilter === '가봤어요'
+                : visitFilter === VISIT_DONE
                 ? '아직 가본 곳이 없어요'
-                : visitFilter === '미방문'
+                : visitFilter === VISIT_LOGBOOK
+                ? '아직 로그북 기록이 없어요'
+                : visitFilter === VISIT_TODO
                 ? '안 가본 곳이 남아 있지 않아요'
                 : '조건에 맞는 핀이 없어요'}
             </Text>
@@ -203,9 +256,11 @@ export default function PinListView({
                 ? "'" + keyword + "' 와 맞는 핀이 없어요. 다른 낱말로 찾아보세요."
                 : total === 0
                 ? '릴스 링크 하나면 3초 만에 핀이 꽂힙니다.'
-                : visitFilter === '가봤어요'
+                : visitFilter === VISIT_DONE
                 ? '가본 곳은 상세 시트에서 [가봤어요]를 누르면 여기 모입니다.'
-                : visitFilter === '미방문'
+                : visitFilter === VISIT_LOGBOOK
+                ? '다녀온 곳 상세에서 [방문 기록 남기기]를 누르면 여기에 쌓여요.'
+                : visitFilter === VISIT_TODO
                 ? '저장한 곳을 모두 다녀오셨네요. 전체로 보면 한눈에 볼 수 있어요.'
                 : '다른 분류를 골라 보세요.'}
             </Text>
@@ -318,6 +373,55 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
+  },
+  // v2.49.0 — 행 왼쪽 분류 색 띠 (예전 점을 띠로 — 썸네일과 나란히 서도 깔끔하게)
+  colorBar: {
+    width: 4,
+    alignSelf: 'stretch',
+    borderRadius: 2,
+  },
+  // v2.49.0 — 📷 원본 썸네일 타일
+  thumb: {
+    width: 46,
+    height: 46,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    backgroundColor: colors.lineSoft,
+  },
+  thumbImage: {
+    width: '100%',
+    height: '100%',
+  },
+  thumbFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // v2.49.0 — 📖 로그북 미리보기
+  logbookLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  logbookText: {
+    flexShrink: 1,
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: colors.visitDark,
+  },
+  logbookChip: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 999,
+    backgroundColor: colors.visitSoft,
+    borderWidth: 1,
+    borderColor: colors.visitLine,
+  },
+  logbookChipText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: colors.visitDark,
   },
   rowBody: {
     flex: 1,

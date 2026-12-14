@@ -269,6 +269,13 @@ function fillPin(basic, extra) {
     out.hoursName = extra.hoursName || '';
   }
   if (out.confidence == null && extra && typeof extra.confidence === 'number') out.confidence = extra.confidence;
+  // v2.49.0 — 📷 썸네일·📖 로그북은 **기기 로컬**입니다(클라우드 스키마에 컬럼이 없음).
+  //   클라우드에서 온 핀이 더 최근이라도 기기에 쌓인 방문 기록·그림을 잃지 않게 채워 둡니다.
+  if (!out.thumbnail && extra && extra.thumbnail) out.thumbnail = extra.thumbnail;
+  if ((!Array.isArray(out.visits) || !out.visits.length) && extra && Array.isArray(extra.visits) && extra.visits.length) {
+    out.visits = extra.visits.slice();
+    if (out.visited !== true) out.visited = true;
+  }
   return normalizePin(out);
 }
 
@@ -299,7 +306,9 @@ export function mergeLocalAndCloudPins(localPins, cloudPins) {
       return;
     }
     // 같은 id — 최근 값 우선, 같으면 클라우드(다른 기기에서도 보이는 값)를 남깁니다.
-    byId.set(key, pinTime(pin) > pinTime(existing) ? pin : existing);
+    //   v2.49.0 — 기기 로컬 필드(썸네일·방문 기록)는 최근 값이 비어 있어도 옛 값으로 채웁니다.
+    const newer = pinTime(pin) > pinTime(existing) ? pin : existing;
+    byId.set(key, fillPin(newer, newer === pin ? existing : pin));
   });
 
   const merged = [];
