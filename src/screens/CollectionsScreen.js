@@ -624,24 +624,24 @@ export default function CollectionsScreen({
               · [코드로 참여] 를 누르면 6자리 코드 입력이 열립니다. ── */}
           <View style={styles.boardsSection} testID="collections-boards">
             <View style={styles.boardsHead}>
-              <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={styles.boardsTitleRow}>
                 <Text style={styles.title}>공동 컬렉션</Text>
-                <Text style={styles.sub}>링크·코드로 함께 고르고, 👍 투표로 순위를 정해요</Text>
+                <Pressable
+                  style={styles.joinBtn}
+                  onPress={() => {
+                    setJoinOpen((open) => !open);
+                    setJoinError('');
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="코드로 공동 컬렉션 참여"
+                  accessibilityState={{ expanded: joinOpen }}
+                  testID="board-join-toggle"
+                >
+                  <Ionicons name="keypad-outline" size={14} color={colors.text} />
+                  <Text style={styles.joinBtnText}>코드로 참여</Text>
+                </Pressable>
               </View>
-              <Pressable
-                style={styles.joinBtn}
-                onPress={() => {
-                  setJoinOpen((open) => !open);
-                  setJoinError('');
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="코드로 공동 컬렉션 참여"
-                accessibilityState={{ expanded: joinOpen }}
-                testID="board-join-toggle"
-              >
-                <Ionicons name="keypad-outline" size={14} color={colors.text} />
-                <Text style={styles.joinBtnText}>코드로 참여</Text>
-              </Pressable>
+              <Text style={styles.sub}>링크·코드로 함께 고르고, 👍 투표로 순위를 정해요</Text>
             </View>
 
             {joinOpen ? (
@@ -1224,10 +1224,14 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   boardsHead: {
+    gap: 3,
+    paddingVertical: 2,
+  },
+  boardsTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
-    paddingVertical: 2,
   },
   joinBtn: {
     flexDirection: 'row',
