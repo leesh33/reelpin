@@ -118,8 +118,9 @@ const EMBED_SCRIPT = `
   var state = {
     pins: [], selectedId: null, myCoords: null, radiusMeters: 500, droppedPoint: null,
     fit: null, fitKey: 0, focus: null, focusKey: null, focusAnchorY: 0.5,
-    initialCenter: null, initialZoom: 13
+    initialCenter: null, initialZoom: 13, fitPadding: null, cluster: true
   };
+
 
   function post(msg) {
     try { window.ReactNativeWebView.postMessage(JSON.stringify(msg)); } catch (e) {}
@@ -180,6 +181,8 @@ const EMBED_SCRIPT = `
     var size = selected ? PIN_SIZE_SELECTED : PIN_SIZE;
     var border = selected ? 3 : 2;
     var color = (pin && pin.color) || '#0D9488';
+    // v2.48 — 동선 모드에서 담지 않은 핀은 조금 흐리게 (담을 수 있게 그대로 누릴 수는 있습니다)
+    var faded = pin && pin.dim === true && !(Number(pin.routeIndex) > 0);
     var circle = '<div style="width:' + size + 'px;height:' + size + 'px;box-sizing:border-box;' +
       'border-radius:50%;background:' + color + ';border:' + border + 'px solid #FFFFFF;' +
       'pointer-events:auto;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>';
@@ -187,9 +190,32 @@ const EMBED_SCRIPT = `
     //   (빈 여백은 pointer-events:none 으로 통과시켜 동그라미·이름표만 눌리게 합니다)
     var html = '<div style="display:flex;flex-direction:column;align-items:center;' +
       'width:' + PIN_BOX_WIDTH + 'px;box-sizing:border-box;pointer-events:none;' +
+      (faded ? 'opacity:0.5;' : '') +
       'cursor:pointer;-webkit-tap-highlight-color:transparent;">' +
       circle + labelHtml(pin, selected) + '</div>';
     return { content: html, anchor: new nv.Point(PIN_BOX_WIDTH / 2, size / 2) };
+  }
+
+  // v2.48 — 🧭 동선 코스 핀: 분류 색 동그라미 대신 **번호 배지(1, 2, 3…)** + 코스 색 이름표
+  var ROUTE_BADGE_SIZE = 24;
+  var ROUTE_COLOR = '#0D9488';
+  function routeIcon(pin) {
+    var number = Math.max(1, Math.round(Number(pin && pin.routeIndex) || 1));
+    var badge = '<div style="width:' + ROUTE_BADGE_SIZE + 'px;height:' + ROUTE_BADGE_SIZE +
+      'px;box-sizing:border-box;border-radius:' + (ROUTE_BADGE_SIZE / 2) + 'px;background:' + ROUTE_COLOR +
+      ';border:2.5px solid #FFFFFF;display:flex;align-items:center;justify-content:center;' +
+      'color:#FFFFFF;font-family:' + FONT + ';font-size:12px;font-weight:900;line-height:1;' +
+      'letter-spacing:-0.3px;pointer-events:auto;box-shadow:0 2px 8px rgba(15,23,42,0.45);">' + number + '</div>';
+    var name = String((pin && pin.name) || '').trim();
+    var label = name ? '<div style="margin-top:3px;max-width:' + LABEL_MAX_WIDTH + 'px;box-sizing:border-box;' +
+      'padding:2px 7px;border-radius:999px;background:' + ROUTE_COLOR + ';border:1px solid rgba(255,255,255,0.85);' +
+      'color:#FFFFFF;font-family:' + FONT + ';font-size:10.5px;font-weight:800;line-height:13px;' +
+      'letter-spacing:-0.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:auto;' +
+      'box-shadow:0 2px 6px rgba(0,0,0,0.30);">' + esc(name) + '</div>' : '';
+    var html = '<div style="display:flex;flex-direction:column;align-items:center;width:' + PIN_BOX_WIDTH +
+      'px;box-sizing:border-box;pointer-events:none;cursor:pointer;-webkit-tap-highlight-color:transparent;">' +
+      badge + label + '</div>';
+    return { content: html, anchor: new nv.Point(PIN_BOX_WIDTH / 2, ROUTE_BADGE_SIZE / 2) };
   }
   function clusterIcon(count, color) {
     var size = Number(count) >= 10 ? 46 : 40;
@@ -295,11 +321,13 @@ const EMBED_SCRIPT = `
       if (isSelected) { drawList.push({ pin: pin, c: c, selected: true }); return; }
       var pt = project(c.lat, c.lng);
       if (!pt) { drawList.push({ pin: pin, c: c, selected: false }); return; }
+      // v2.48 — 동선에 담은 핀은 번호 배지로 항상 보여야 합니다 → 무리에 숨기지 않습니다.
+      if (Number(pin.routeIndex) > 0) { drawList.push({ pin: pin, c: c, selected: false }); return; }
       points.push({ id: String(pin.id), x: pt.x, y: pt.y, lat: c.lat, lng: c.lng, color: pin.color || '#0D9488' });
       drawList.push({ pin: pin, c: c, selected: false });
     });
 
-    var groups = groupPoints(points);
+    var groups = state.cluster === false ? [] : groupPoints(points);
     var hidden = {};
     var wanted = {};
     groups.forEach(function (group) {
@@ -316,16 +344,18 @@ const EMBED_SCRIPT = `
       }
       alive[key] = true;
       var position = new nv.LatLng(item.c.lat, item.c.lng);
-      var icon = pinIcon(item.pin, item.selected);
+      var onRoute = Number(item.pin.routeIndex) > 0;
+      var icon = onRoute ? routeIcon(item.pin) : pinIcon(item.pin, item.selected);
+      var zIndex = onRoute ? 150 : item.selected ? 100 : 1;
       if (markers[key]) {
         markers[key].setPosition(position);
         markers[key].setIcon(icon);
         markers[key].setTitle(item.pin.name || '');
-        markers[key].setZIndex(item.selected ? 100 : 1);
+        markers[key].setZIndex(zIndex);
       } else {
         var marker = new nv.Marker({
           position: position, map: map, icon: icon, title: item.pin.name || '',
-          zIndex: item.selected ? 100 : 1, clickable: true
+          zIndex: zIndex, clickable: true
         });
         (function (pinId) {
           nv.Event.addListener(marker, 'click', function () { post({ type: 'select', id: pinId }); });
@@ -453,6 +483,51 @@ const EMBED_SCRIPT = `
     }
   }
 
+  // v2.48 — 🧭 동선 코스 선: 담은 순서대로 핀을 잇는 선(흰 테두리 + 딥 틸). 2곳 미만이면 지움.
+  var routeLines = { sig: '', casing: null, line: null };
+  function routeSignature() {
+    return (state.pins || [])
+      .filter(function (p) { return p && Number(p.routeIndex) > 0; })
+      .sort(function (a, b) { return Number(a.routeIndex) - Number(b.routeIndex); })
+      .map(function (p) { return String(p.id); })
+      .join('>');
+  }
+  function clearRoute() {
+    if (routeLines.casing) { try { routeLines.casing.setMap(null); } catch (e) {} }
+    if (routeLines.line) { try { routeLines.line.setMap(null); } catch (e) {} }
+    routeLines = { sig: '', casing: null, line: null };
+  }
+  function applyRoute() {
+    if (!ready || !map || !nv) return;
+    var ordered = (state.pins || [])
+      .filter(function (p) { return p && Number(p.routeIndex) > 0; })
+      .map(function (p) { return { pin: p, c: coordOf(p) }; })
+      .filter(function (item) { return item.c; })
+      .sort(function (a, b) { return Number(a.pin.routeIndex) - Number(b.pin.routeIndex); });
+    if (ordered.length < 2) {
+      if (routeLines.sig) clearRoute();
+      return;
+    }
+    var sig = routeSignature();
+    var path = ordered.map(function (item) { return new nv.LatLng(item.c.lat, item.c.lng); });
+    if (routeLines.sig === sig && routeLines.line) {
+      try { routeLines.line.setPath(path); routeLines.casing.setPath(path); } catch (e) {}
+      return;
+    }
+    clearRoute();
+    try {
+      var casing = new nv.Polyline({
+        map: map, path: path, strokeColor: '#FFFFFF', strokeOpacity: 0.92, strokeWeight: 9,
+        strokeStyle: 'solid', strokeLineCap: 'round', strokeLineJoin: 'round', clickable: false, zIndex: 55
+      });
+      var line = new nv.Polyline({
+        map: map, path: path, strokeColor: ROUTE_COLOR, strokeOpacity: 0.95, strokeWeight: 5,
+        strokeStyle: 'solid', strokeLineCap: 'round', strokeLineJoin: 'round', clickable: false, zIndex: 56
+      });
+      routeLines = { sig: sig, casing: casing, line: line };
+    } catch (e) {}
+  }
+
   function applyFocus() {
     if (!ready || !map || !nv) return;
     if (state.focusKey == null || state.focusKey === focusKeySeen) return;
@@ -492,7 +567,8 @@ const EMBED_SCRIPT = `
       }
       var bounds = new nv.LatLngBounds();
       points.forEach(function (p) { bounds.extend(new nv.LatLng(p.lat, p.lng)); });
-      map.fitBounds(bounds, { top: FIT_PADDING.top, right: FIT_PADDING.right, bottom: FIT_PADDING.bottom, left: FIT_PADDING.left, maxZoom: FOCUS_ZOOM });
+      var pad = state.fitPadding && isFinite(Number(state.fitPadding.top)) ? state.fitPadding : FIT_PADDING;
+      map.fitBounds(bounds, { top: Number(pad.top), right: Number(pad.right), bottom: Number(pad.bottom), left: Number(pad.left), maxZoom: FOCUS_ZOOM });
     } catch (e) {}
   }
 
@@ -568,6 +644,7 @@ const EMBED_SCRIPT = `
     applyMe();
     applyDropped();
     applyInitialFit();
+    applyRoute();
     setTimeout(function () { applyFit(); }, 30);
     setTimeout(function () { try { var next = size(); map.setSize(new nv.Size(next.w, next.h)); render(); } catch (e) {} }, 250);
   }
@@ -635,20 +712,27 @@ const EMBED_SCRIPT = `
     if (next.droppedPoint !== undefined) state.droppedPoint = next.droppedPoint;
     if (next.fit !== undefined) state.fit = next.fit;
     if (next.fitKey !== undefined) state.fitKey = next.fitKey;
+    // v2.48 — 동선 코스: 지도 여백(아래 순서 패널만큼 비우기)
+    if (next.fitPadding !== undefined) state.fitPadding = next.fitPadding;
+    // v2.48 — 동선 모드: 클러스터 끄기(모든 핀을 하나씩 눌러 담기)
+    var clusterWas = state.cluster;
+    if (next.cluster !== undefined) state.cluster = next.cluster !== false;
     if (next.focus !== undefined) state.focus = next.focus;
     if (next.focusKey !== undefined) state.focusKey = next.focusKey;
     if (next.focusAnchorY !== undefined) state.focusAnchorY = next.focusAnchorY;
     if (next.initialCenter !== undefined) state.initialCenter = next.initialCenter;
     if (next.initialZoom !== undefined) state.initialZoom = next.initialZoom;
     if (!ready) return;
-    if (previousPins !== state.pins || previousSelected !== state.selectedId) {
+    if (previousPins !== state.pins || previousSelected !== state.selectedId || clusterWas !== state.cluster) {
       badgeSig = null;
       render();
+      applyRoute();
     }
     applyMe();
     applyDropped();
     applyFocus();
     applyFit();
+    applyRoute();
   }
 
   window.__reelpinReceive = function (payload) {

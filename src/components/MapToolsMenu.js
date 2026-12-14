@@ -63,9 +63,13 @@ export default function MapToolsMenu({
   nearbyRadius = 500,
   hasMyCoords = false,
   onPressNearby,
+  // v2.48 — 🧭 저장한 핀 2~5곳으로 '데이트·여행 동선 코스' 짜기
+  onPressRoute = null,
   onToggleOpen,
   onToggleVisited,
   onShare,
+  // v2.48 — 동선 모드에서는 지도 왼쪽 버튼 대신 순서 패널이 그 자리를 씁니다.
+  hidden = false,
   // v2.42 — 아래 안전 영역(홈 인디케이터)만큼 왼쪽 하단 도구도 올립니다
   bottomLift = 0,
 }) {
@@ -102,6 +106,9 @@ export default function MapToolsMenu({
       },
     ],
   };
+
+  // 갈고리(hook)는 늘 같은 순서로 부릅니다 — 숨김은 그 뒤에 결정합니다.
+  if (hidden) return null;
 
   return (
     <View style={[styles.col, { bottom: mapControls.toolsToggleBottom + bottomLift }]}>
@@ -165,6 +172,31 @@ export default function MapToolsMenu({
               color="#9FB0C8"
             />
           </Pressable>
+
+          <View style={styles.divider} />
+
+          {/* v2.48 — 동선 짜기: 담은 핀 2~5곳을 가장 짧은 순서로 이어 코스를 만듭니다.
+              누르면 이 카드를 접고 지도가 '동선 모드' 로 바뀝니다(상단 바 + 순서 패널). */}
+          {typeof onPressRoute === 'function' ? (
+            <Pressable
+              style={({ pressed }) => [styles.nearbyRow, styles.routeRow, pressed && styles.nearbyRowPressed]}
+              onPress={onPressRoute}
+              accessibilityRole="button"
+              accessibilityLabel="동선 짜기 — 저장한 핀으로 코스 만들기"
+              testID="map-tools-route"
+            >
+              <View style={[styles.nearbyIcon, styles.routeIcon]}>
+                <Ionicons name="navigate-outline" size={14} color={colors.white} />
+              </View>
+              <View style={styles.nearbyTextWrap}>
+                <Text style={styles.nearbyLabel}>동선 짜기</Text>
+                <Text style={styles.nearbySub} numberOfLines={1}>
+                  {'핀 2~5곳으로 코스 · 총 ' + totalCount + '곳에서'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={14} color="#9FB0C8" />
+            </Pressable>
+          ) : null}
 
           <View style={styles.divider} />
 
@@ -297,6 +329,15 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(13,148,136,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  // v2.48 — 동선 짜기는 이 카드의 주인공이라 딥 틸로 채워 둡니다(누르면 지도가 동선 모드로).
+  routeRow: {
+    backgroundColor: 'rgba(13,148,136,0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(13,148,136,0.45)',
+  },
+  routeIcon: {
+    backgroundColor: colors.brand,
   },
   nearbyTextWrap: {
     flex: 1,

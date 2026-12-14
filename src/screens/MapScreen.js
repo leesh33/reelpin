@@ -8,6 +8,23 @@ import AppHeader from '../components/AppHeader';
 import FilterChips from '../components/FilterChips';
 // v2.47 — 지도 상단 필터 줄 고정 `지금 영업 중` 토글 (1초 필터)
 import OpenNowChip from '../components/OpenNowChip';
+// v2.48 — 🧭 동선 짜기: 위쪽 안내 바 + 아래쪽 순서 패널 (지도 위 카드 · 레이어 팝업 아님)
+import { RoutePanel, RouteTopBar } from '../components/RoutePlanner';
+import {
+  ROUTE_FIT_PADDING,
+  ROUTE_FULL_MESSAGE,
+  ROUTE_MAX,
+  ROUTE_MIN,
+  ROUTE_NEED_PINS_MESSAGE,
+  buildRouteLegs,
+  moveRouteStop,
+  optimizeRoute,
+  resolveRouteStops,
+  routablePins,
+  routeCopyText,
+  routeTotals,
+  toggleRouteSelection,
+} from '../utils/route';
 // v2.5 — 🔍 내 핀 검색 · 📋 목록 보기
 // v2.6 — 검색 결과 1곳이면 그 핀으로 지도 이동, 2곳 이상이면 검색창 아래 결과 목록
 // v2.16 — 지도 위 검색창은 상단 헤더 🔍(검색 레이어 팝업)로 올라갔습니다.
@@ -74,6 +91,8 @@ import { colors, cardShadow, mapControls, radius, typography } from '../theme';
 // v2.42 — 앱이 화면 끝(홈 인디케이터)까지 그리므로, 바닥에 붙는 지도 버튼은 이만큼 올립니다.
 import { useBottomLift } from '../utils/safeArea';
 import { buildShareUrl, canNativeShare, nativeShare, shareMessage } from '../utils/shareMap';
+// v2.48 — 동선 코스의 각 장소를 네이버 지도에서 열기 (기존 openMap = 앱 딥링크 → 웹 폴백)
+import { openMap } from '../utils/links';
 import {
   VISIT_ALL,
   VISIT_DONE,
@@ -163,6 +182,27 @@ export default function MapScreen({
   const [openCheck, setOpenCheck] = useState({ running: false, checked: 0, failed: 0 });
   const [openTick, setOpenTick] = useState(0);
 
+  // ── v2.48 🧭 동선 짜기 상태 ────────────────────────────────
+  //   상훈 님 요청: "저장 핀 묶어 '데이트·여행 동선 코스' 짜기"
+  //   · routeMode   … 지도가 동선 모드인지 (검색창·분류 칩·`지금 영업 중` 대신 상단 바 + 순서 패널)
+  //   · routeIds    … 담은 순서 그대로의 핀 id (2~5곳). 담으면 자동으로 가장 짧은 순서가 됩니다.
+  //   · routeManual … 사람이 ↑↓ 로 순서를 바꿨는지. true 면 자동 정렬이 덮어쓰지 않습니다.
+  //   · routeModeRef … 지도 콜백(꾹 누르기·겹친 핀)이 렌더 밖에서도 지금 상태를 읽도록.
+  const [routeMode, setRouteMode] = useState(false);
+  const [routeIds, setRouteIds] = useState([]);
+  const [routeManual, setRouteManual] = useState(false);
+  const routeModeRef = useRef(false);
+  useEffect(() => {
+    routeModeRef.current = routeMode;
+  }, [routeMode]);
+  /** 담은 핀 id → 코스 번호(1부터). 지도는 이 값으로 번호 배지를 그립니다. */
+  const routeIndexById = useMemo(() => {
+    const map = new Map();
+    if (!routeMode) return map;
+    routeIds.forEach((id, index) => map.set(String(id), index + 1));
+    return map;
+  }, [routeMode, routeIds]);
+
   // ── v2.33.0 지도 꾹 누르기 → 장소 등록 ─────────────────────────
   //   placePoint … 꾹 누른 자리(떨어진 핀) · null 이면 시트가 닫힌 상태
   //   placeLookup … { loading, result:{address,places}, error } — /api/reverse-place 답
@@ -195,6 +235,8 @@ export default function MapScreen({
   const handleMapLongPress = useCallback(
     (coords) => {
       if (!coords) return;
+      // v2.48 — 동선 모드에서는 핀을 탭해 담는 중입니다(꾹 누르기 등록과 섞이지 않게).
+      if (routeModeRef.current) return;
       const lat = Number(coords.lat);
       const lng = Number(coords.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
@@ -390,10 +432,19 @@ export default function MapScreen({
   }, [revealPinId, pins, previewPins]);
   const mapPins = useMemo(() => {
     const base = previewPins.length ? previewPins.concat(visiblePins) : visiblePins;
-    if (!revealPin) return base;
-    if (base.some((p) => p && String(p.id) === String(revealPin.id))) return base;
-    return base.concat(revealPin);
-  }, [previewPins, visiblePins, revealPin]);
+    const list = !revealPin
+      ? base
+      : base.some((p) => p && String(p.id) === String(revealPin.id))
+      ? base
+      : base.concat(revealPin);
+    // v2.48 — 동선 모드: 담은 핀은 번호(1, 2, 3…) 배지, 나머지는 흐리게(단, 그대로 탭해 담을 수 있음).
+    if (!routeMode) return list;
+    return list.map((pin) => {
+      if (!pin) return pin;
+      const number = routeIndexById.get(String(pin.id));
+      return number ? { ...pin, routeIndex: number } : { ...pin, dim: true };
+    });
+  }, [previewPins, visiblePins, revealPin, routeMode, routeIndexById]);
   // 필터를 바꾸면 "이 핀만 보여 주기"도 끝냅니다 — 다음부터는 그 필터의 규칙을 그대로 따릅니다.
   useEffect(() => {
     setRevealPinId(null);
@@ -565,6 +616,8 @@ export default function MapScreen({
     return list.length > 1 ? list : null;
   }, [clusterPinIds, pins]);
   const handleClusterPress = useCallback((ids) => {
+    // v2.48 — 동선 모드에서는 겹친 핀 목록(상세 시트)으로 빠지지 않게 합니다.
+    if (routeModeRef.current) return;
     const next = (Array.isArray(ids) ? ids : []).map((id) => String(id));
     setClusterPinIds(next.length > 1 ? next : null);
   }, []);
@@ -1067,6 +1120,182 @@ export default function MapScreen({
     }
   }, [visitedOnly, baseFiltered, showToast]);
 
+  // ── v2.48 🧭 동선 짜기 — 저장한 핀 2~5곳을 가장 짧은 순서로 잇는 코스 ────────────────
+  //   상태(routeMode·routeIds·routeManual)는 위(지도 콜백들이 읽을 수 있는 자리)에 있습니다.
+  //   · 끄면(그만두기) 필터·검색·지도는 그대로이고 핀만 원래 모양으로 돌아옵니다.
+  const routeStops = useMemo(() => resolveRouteStops(pins, routeIds), [pins, routeIds]);
+  const routeLegs = useMemo(
+    () => buildRouteLegs(routeStops, { from: myCoords }),
+    [routeStops, myCoords]
+  );
+  const routeTotalsValue = useMemo(() => routeTotals(routeLegs), [routeLegs]);
+  // 가장 짧은 순서(내 위치 출발 포함) — '최적 순서로' 버튼의 활성 여부도 이 값으로 판단합니다.
+  const routeBestIds = useMemo(() => {
+    if (routeStops.length < 2) return [];
+    return optimizeRoute(
+      routeStops.map((stop) => ({ id: stop.pin.id, lat: stop.coords.lat, lng: stop.coords.lng })),
+      { from: myCoords }
+    ).ids;
+  }, [routeStops, myCoords]);
+  const routeOptimized =
+    routeStops.length < 2 || routeBestIds.join('|') === routeIds.join('|');
+
+  // 담기/빼기 → (사람이 순서를 바꾸지 않았다면) 그 자리에서 가장 짧은 순서로 다시 정렬합니다.
+  useEffect(() => {
+    if (!routeMode || routeManual) return;
+    if (routeStops.length < 2) return;
+    const nextKey = routeBestIds.join('|');
+    const currentKey = routeIds.join('|');
+    // 핀이 지워져 담은 id 가 사라진 경우(nextKey 가 짧아짐)에도 여기서 정리됩니다.
+    if (nextKey === currentKey) return;
+    if (routeBestIds.length) setRouteIds(routeBestIds);
+  }, [routeMode, routeManual, routeBestIds, routeIds, routeStops.length]);
+
+  // 담은 **묶음**이 바뀔 때만 지도를 코스에 맞춥니다 (순서만 바꾼 경우엔 흔들지 않음).
+  const routeFitSignature = useMemo(
+    () => routeStops.map((stop) => String(stop.pin.id)).sort().join('|'),
+    [routeStops]
+  );
+  useEffect(() => {
+    if (!routeMode) return;
+    const coords = routeStops.map((stop) => stop.coords);
+    if (coords.length >= 2) {
+      setFit(coords);
+      setFitKey((k) => k + 1);
+    } else if (coords.length === 1) {
+      setFocus({ lat: coords[0].lat, lng: coords[0].lng });
+      setFocusKey((k) => k + 1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeMode, routeFitSignature]);
+
+  /** 동선 모드 시작 — 필터·검색을 풀어 '담을 수 있는 핀 전부' 가 보이게 합니다. */
+  const startRoute = useCallback(() => {
+    const usable = routablePins(pins);
+    if (usable.length < ROUTE_MIN) {
+      showToast(ROUTE_NEED_PINS_MESSAGE);
+      return;
+    }
+    setToolsOpen(false);
+    setNearbyOpen(false);
+    setView('map');
+    setQuery('');
+    setNavQuery('');
+    setFilter('전체');
+    setVisitFilter(VISIT_ALL);
+    setOpenOnly(false);
+    setClusterPinIds(null);
+    if (typeof onSelectPin === 'function') onSelectPin(null);
+    setRouteMode(true);
+    setRouteManual(false);
+    // 담을 수 있는 핀이 한눈에 퍼져 보이게 지도를 맞춥니다 — 겹쳐서 배지 하나로 묶이면
+    //   (클러스터) 담으려고 눌러도 펼쳐지지 않기 때문입니다.
+    const allCoords = usable
+      .map((pin) => pinMapCoords(pin))
+      .filter(Boolean);
+    if (allCoords.length >= 2) {
+      setFit(allCoords);
+      setFitKey((k) => k + 1);
+    } else if (allCoords.length === 1) {
+      setFocus(allCoords[0]);
+      setFocusKey((k) => k + 1);
+    }
+    // 컬렉션을 보고 있었다면 그 컬렉션의 핀으로 코스를 미리 채워 줍니다("지금 이 코스로 출발").
+    const seeded = collectionActive
+      ? usable.filter((pin) => collectionIdSet.has(String(pin.id))).slice(0, ROUTE_MAX)
+      : [];
+    const seedIds = seeded.length >= ROUTE_MIN ? seeded.map((pin) => String(pin.id)) : [];
+    setRouteIds(seedIds);
+    if (seedIds.length) {
+      showToast(
+        (collectionFilter && collectionFilter.name ? collectionFilter.name + ' ' : '') +
+          seedIds.length +
+          '곳으로 코스를 시작했어요'
+      );
+    }
+  }, [pins, collectionActive, collectionIdSet, collectionFilter, onSelectPin, showToast]);
+
+  /** 동선 모드 끄기 — 지도·필터는 그대로 두고 핀만 원래 모양으로 돌립니다. */
+  const exitRoute = useCallback(() => {
+    setRouteMode(false);
+    setRouteIds([]);
+    setRouteManual(false);
+    showToast('동선 짜기를 끝냈어요');
+  }, [showToast]);
+
+  /** 지도에서 핀을 누르면 담기/빼기 — 상세 시트를 열지 않습니다(일반 핀 클릭과 충돌 없음). */
+  const toggleRoutePin = useCallback(
+    (id) => {
+      // 공유받은 지도 핀(previewPins)은 내 핀이 아니므로 코스에 담지 않습니다.
+      const target = (Array.isArray(pins) ? pins : []).find((pin) => pin && String(pin.id) === String(id));
+      if (!target) {
+        showToast('공유받은 지도 핀은 동선에 담을 수 없어요');
+        return;
+      }
+      const result = toggleRouteSelection(routeIds, id);
+      if (result.action === 'full') {
+        showToast(ROUTE_FULL_MESSAGE);
+        return;
+      }
+      if (result.action === 'invalid') return;
+      setRouteIds(result.ids);
+    },
+    [routeIds, pins, showToast]
+  );
+
+  const moveRoute = useCallback((index, delta) => {
+    setRouteIds((current) => moveRouteStop(current, index, delta));
+    setRouteManual(true);
+  }, []);
+
+  const removeRouteStop = useCallback((id) => {
+    setRouteIds((current) => current.filter((value) => String(value) !== String(id)));
+  }, []);
+
+  const clearRoute = useCallback(() => {
+    setRouteIds([]);
+    setRouteManual(false);
+  }, []);
+
+  /** '최적 순서로' — 지금 순서가 이미 최단이면 그대로 두고 알려만 줍니다. */
+  const optimizeRouteNow = useCallback(() => {
+    if (routeStops.length < 2) {
+      showToast('장소를 2곳 이상 담아 주세요');
+      return;
+    }
+    const best = optimizeRoute(
+      routeStops.map((stop) => ({ id: stop.pin.id, lat: stop.coords.lat, lng: stop.coords.lng })),
+      { from: myCoords }
+    );
+    setRouteManual(false);
+    if (best.ids.join('|') === routeIds.join('|')) {
+      showToast('이미 가장 짧은 순서예요');
+      return;
+    }
+    setRouteIds(best.ids);
+    showToast('가장 짧은 순서로 다시 맞췄어요');
+  }, [routeStops, myCoords, routeIds, showToast]);
+
+  /** 코스 복사 — `1. 성수 베이커리 → 2. …` 메시지로 바로 붙여넣게. */
+  const copyRoute = useCallback(async () => {
+    if (routeStops.length < 2) {
+      showToast('장소를 2곳 이상 담아 주세요');
+      return;
+    }
+    const text = routeCopyText(routeStops, routeLegs, routeTotalsValue);
+    try {
+      await Clipboard.setStringAsync(text);
+      showToast('코스 순서를 복사했어요 · 메시지에 붙여넣어 보세요');
+    } catch (e) {
+      showToast('코스 복사에 실패했어요. 다시 시도해 주세요');
+    }
+  }, [routeStops, routeLegs, routeTotalsValue, showToast]);
+
+  /** 순서 목록의 ↗ — 그 장소를 네이버 지도에서 엽니다(앱 딥링크 → 웹 폴백). */
+  const openRoutePlace = useCallback((pin) => {
+    if (pin) openMap(pin, 'naver');
+  }, []);
+
   return (
     <View style={styles.root}>
       <AppHeader badge="지도" {...header} />
@@ -1076,8 +1305,8 @@ export default function MapScreen({
       <View style={styles.mapArea}>
         <RealMapView
           pins={mapPins}
-          selectedId={selectedPinId}
-          onSelect={onSelectPin}
+          selectedId={routeMode ? null : selectedPinId}
+          onSelect={routeMode ? toggleRoutePin : onSelectPin}
           myCoords={myCoords}
           focus={focus}
           focusKey={focusKey}
@@ -1091,6 +1320,12 @@ export default function MapScreen({
           focusAnchorY={placePoint ? 0.15 : 0.5}
           onClusterPress={handleClusterPress}
           bottomLift={bottomLift}
+          // v2.48 — 동선 코스는 아래 순서 패널이 화면을 덮으므로 그만큼 아래 여백을 더 줍니다.
+          fitPadding={routeMode ? ROUTE_FIT_PADDING : null}
+          // v2.48 — 동선 모드에서는 +/−·안내가 순서 패널에 가려집니다 → 감춥니다(손가락으로 확대).
+          hideControls={routeMode}
+          // v2.48 — 동선 모드에서는 핀을 하나씩 눌러 담아야 하므로 클러스터를 끕니다.
+          clusterPins={!routeMode}
         />
 
         {/* v2.35.0 — 검색 드롭다운이 열려 있을 때 지도(검색창 바깥)을 누르면 깜끔하게 닫고 지도 보기로.
@@ -1108,6 +1343,12 @@ export default function MapScreen({
         {/* 상단 오버레이(지도 보기): 통합 검색창 → 분류 필터 칩 → (공유받은 지도 · 위치 오류) */}
         {view === 'map' && (
         <View style={styles.topOverlay} pointerEvents="box-none">
+          {/* v2.48 — 동선 모드: 검색창·분류 칩·`지금 영업 중` 대신 안내 바 하나만 둡니다. */}
+          {routeMode && (
+            <RouteTopBar count={routeStops.length} onExit={exitRoute} onClear={clearRoute} />
+          )}
+          {!routeMode && (
+          <>
           {/* v2.35.0 — 분류 칩 **바로 위** 얇은 알약형 통합 검색창 (헤더 🔍 는 없어졌습니다).
               입력하는 즉시 아래에 내 핀 결과 + [‘검색어’ 가게명으로 찾아 등록하기]. */}
           <MapSearchBar
@@ -1218,6 +1459,8 @@ export default function MapScreen({
               />
             </View>
           )}
+          </>
+          )}
           {!!locationError && (
             <Pressable style={styles.errorChip} onPress={() => locateFromUser()} accessibilityRole="button">
               <Ionicons name="alert-circle" size={12} color={colors.white} />
@@ -1246,6 +1489,8 @@ export default function MapScreen({
         {view === 'map' && !selectedPin && (
           <MapToolsMenu
             open={toolsOpen}
+            // v2.48 — 동선 모드에서는 이 버튼 대신 순서 패널이 그 자리를 씁니다(그리지 않음).
+            hidden={routeMode}
             bottomLift={bottomLift}
             visitedOnly={visitedOnly}
             visitedCount={visitCounts[VISIT_DONE]}
@@ -1280,11 +1525,13 @@ export default function MapScreen({
               setToolsOpen(false);
               shareMyMap();
             }}
+            // v2.48 — 🧭 동선 짜기(저장한 핀 2~5곳으로 코스)
+            onPressRoute={startRoute}
           />
         )}
 
         {/* 반경 500m 주변 목록 */}
-        {view === 'map' && !selectedPin && nearbyOpen && (
+        {view === 'map' && !selectedPin && !routeMode && nearbyOpen && (
           <View style={[styles.nearbyPanel, { bottom: mapControls.panelBottom + bottomLift }]} testID="nearby-panel">
             <View style={styles.panelHead}>
               <Text style={styles.panelTitle}>
@@ -1369,7 +1616,7 @@ export default function MapScreen({
             (v2.17: `지도 공유` → 왼쪽 하단 메뉴, v2.17.1: `주변 500m` → 같은 메뉴)
             v2.19.2 — 상훈 님 요청대로 `+/−` 와 자리를 맞바꿔, **맨 아래 = 내 위치 FAB**,
             그 위 = `+/−` 확대·축소 박스입니다. */}
-        {view === 'map' && !selectedPin && (
+        {view === 'map' && !selectedPin && !routeMode && (
           <View style={[styles.actionCol, { bottom: mapControls.actionBottom + bottomLift }]}>
             <Pressable
               style={[styles.fab, myCoords && styles.fabLive]}
@@ -1384,6 +1631,22 @@ export default function MapScreen({
               )}
             </Pressable>
           </View>
+        )}
+
+        {/* v2.48 — 🧭 동선 코스 순서 패널: 담은 곳 · 구간 거리 · 순서 바꾸기 · 코스 복사 */}
+        {view === 'map' && routeMode && (
+          <RoutePanel
+            stops={routeStops}
+            legs={routeLegs}
+            totals={routeTotalsValue}
+            optimized={routeOptimized}
+            bottomLift={bottomLift}
+            onMove={moveRoute}
+            onRemove={removeRouteStop}
+            onOptimize={optimizeRouteNow}
+            onCopy={copyRoute}
+            onOpenMap={openRoutePlace}
+          />
         )}
 
         {/* 핀 없음 안내 (공유받은 지도만 있으면 띄우지 않습니다) */}

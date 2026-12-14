@@ -23,6 +23,8 @@
  *   npm run test:fonts     … 🔤 Gmarket Sans 네이티브(OTF · expo-font · AppText) 테스트만 (v2.40.0)
  *   npm run test:bottom    … 📱 빌드 20 하단 안전 영역(홈 인디케이터) · 지도 풀블리드 · +/− 둥근 박스 테스트만
  *   npm run test:build22   … 🗺️ 빌드 22 지도 핀·이름표 세로 잘림(고정 폭 마커) · 백그라운드 복귀 까만 화면 테스트만
+ *   npm run test:opennow   … 🟢 지도 상단 `지금 영업 중` 1초 필터 테스트만 (v2.47)
+ *   npm run test:route     … 🧭 동선 짜기(2~5곳 최적 순서·구간 거리·코스 복사·지도 번호/선) 테스트만 (v2.48)
  */
 import { build } from 'esbuild';
 import { spawnSync } from 'node:child_process';
@@ -415,6 +417,18 @@ if (!only || only === 'opennow') {
     name: '지금 영업 중 1초 필터 테스트',
     entry: 'open-now-test.jsx',
     out: 'open-now-test.cjs',
+    format: 'cjs',
+    alias: aliasFor('react-native-web'),
+  });
+}
+
+if (!only || only === 'route') {
+  // v2.48 — 🧭 동선 짜기: 2~5곳 최적 순서(순열 전수) · 구간 거리/시간 · 복사 문구 ·
+  //         지도 번호 배지·코스 선·클러스터 제외 · 화면(상단 바·순서 패널) 배선
+  failed += await runSuite({
+    name: '동선 코스 짜기 테스트',
+    entry: 'route-test.jsx',
+    out: 'route-test.cjs',
     format: 'cjs',
     alias: aliasFor('react-native-web'),
   });

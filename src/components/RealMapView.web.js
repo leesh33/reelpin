@@ -48,6 +48,8 @@ import { colors, mapControls, radius, tabBar, typography } from '../theme';
 import { getCategoryColor, hexToRgba } from '../utils/categories';
 import { normalizeCoords } from '../services/location';
 import { SEARCH_FOCUS_ZOOM, SEARCH_RESULT_PADDING } from '../utils/searchNav';
+// v2.48 — 🧭 동선 코스: 번호 배지·연결선은 코스 색 한 곳(utils/route)에서 가져옵니다.
+import { ROUTE_COLOR } from '../utils/route';
 import { bindLongPress } from './longPressGesture';
 import { pressOffsetPoint } from '../utils/longPressPlace';
 import {
@@ -235,6 +237,8 @@ export function pinIconHtml(pin, selected, categories) {
   const size = pinSize(selected);
   const border = selected ? 3 : 2;
   const color = pinColor(pin, selected, categories);
+  // v2.48 — 동선 모드에서 담지 않은 핀은 조금 흐리게 (담을 수 있게 그대로 누릴 수는 있습니다)
+  const faded = Boolean(pin) && pin.dim === true && Number(pin.routeIndex) < 1;
   // v2.20.1 — 동그라미 위 초록 원형 체크 배지 없음. 가봤어요 표시는 아래 라벨의 초록 글씨로만.
   const circle =
     '<div style="width:' +
@@ -248,11 +252,86 @@ export function pinIconHtml(pin, selected, categories) {
     'px solid #FFFFFF;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>';
   return (
     '<div style="display:flex;flex-direction:column;align-items:center;width:max-content;' +
-    'transform:translateX(-50%);cursor:pointer;-webkit-tap-highlight-color:transparent;">' +
+    'transform:translateX(-50%);cursor:pointer;-webkit-tap-highlight-color:transparent;' +
+    (faded ? 'opacity:0.5;' : '') +
+    '">' +
     circle +
     pinLabelHtml(pin, selected, categories) +
     '</div>'
   );
+}
+
+// ── v2.48 🧭 동선 코스 핀 (번호 배지) ──────────────────────────
+/** 코스 번호 배지 지름 — 일반 핀(18)보다 조금 커서 한눈에 갈라집니다 */
+export const ROUTE_BADGE_SIZE = 24;
+
+/**
+ * 동선에 담은 핀의 마커 HTML = [딥 틸 번호 배지 1, 2, 3…] 아래 [가게 이름].
+ *   · 색은 분류가 아니라 **코스 색 하나** — 지도 위에서 순서가 먼저 읽혀야 합니다.
+ *   · 숫자는 `pin.routeIndex`(1부터) 그대로. 이름표는 코스 색 알약 + 흰 글씨.
+ */
+export function routePinHtml(pin) {
+  const number = Math.max(1, Math.round(Number(pin && pin.routeIndex) || 1));
+  const name = String((pin && pin.name) || '').trim();
+  const badge =
+    '<div style="width:' +
+    ROUTE_BADGE_SIZE +
+    'px;height:' +
+    ROUTE_BADGE_SIZE +
+    'px;box-sizing:border-box;border-radius:' +
+    ROUTE_BADGE_SIZE / 2 +
+    'px;background:' +
+    ROUTE_COLOR +
+    ';border:2.5px solid #FFFFFF;display:flex;align-items:center;justify-content:center;' +
+    'color:#FFFFFF;font-family:' +
+    PIN_LABEL_FONT_STACK +
+    ';font-size:12px;font-weight:900;line-height:1;letter-spacing:-0.3px;' +
+    'box-shadow:0 2px 8px rgba(15,23,42,0.45);">' +
+    number +
+    '</div>';
+  const label = name
+    ? '<div style="margin-top:' +
+      PIN_LABEL_GAP +
+      'px;max-width:' +
+      PIN_LABEL_MAX_WIDTH +
+      'px;box-sizing:border-box;padding:2px 7px;border-radius:999px;background:' +
+      ROUTE_COLOR +
+      ';border:1px solid rgba(255,255,255,0.85);color:#FFFFFF;font-family:' +
+      PIN_LABEL_FONT_STACK +
+      ';font-size:10.5px;font-weight:800;line-height:13px;letter-spacing:-0.2px;white-space:nowrap;' +
+      'overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 6px rgba(0,0,0,0.30);">' +
+      escapeHtml(name) +
+      '</div>'
+    : '';
+  return (
+    '<div style="display:flex;flex-direction:column;align-items:center;width:max-content;' +
+    'transform:translateX(-50%);cursor:pointer;-webkit-tap-highlight-color:transparent;">' +
+    badge +
+    label +
+    '</div>'
+  );
+}
+
+/** 동선 핀 anchor — 배지(24px) 중심이 정확히 그 좌표 위에 */
+export function routePinAnchor() {
+  return { x: 0, y: ROUTE_BADGE_SIZE / 2 };
+}
+
+/** 동선에 담긴 핀을 순서대로 — 지도 선·번호가 같은 규칙 한 곳을 씁니다. */
+export function orderedRoutePins(pins) {
+  return (Array.isArray(pins) ? pins : [])
+    .filter((pin) => pin && pin.id != null && Number(pin.routeIndex) > 0)
+    .map((pin) => ({ pin, coords: normalizeCoords(pin), index: Number(pin.routeIndex) }))
+    .filter((item) => item.coords)
+    .sort((a, b) => a.index - b.index)
+    .map((item) => ({ ...item.pin, lat: item.coords.lat, lng: item.coords.lng }));
+}
+
+/** 코스 선·번호를 다시 그릴지 판단하는 지문 (`a>b>c`) */
+export function routeSignatureOf(pins) {
+  return orderedRoutePins(pins)
+    .map((pin) => String(pin.id))
+    .join('>');
 }
 
 /**
@@ -309,6 +388,8 @@ export function projectPinPoints(pins, project, selectedId) {
   (Array.isArray(pins) ? pins : []).forEach((pin) => {
     if (!pin || !pin.id) return;
     if (selectedId != null && String(pin.id) === String(selectedId)) return;
+    // v2.48 — 동선에 담은 핀은 번호 배지로 항상 보여야 합니다 → 무리에 숨기지 않습니다.
+    if (Number(pin.routeIndex) > 0) return;
     const coords = normalizeCoords(pin);
     if (!coords) return;
     let point = null;
@@ -566,6 +647,22 @@ export function normalizeFitPoints(fit) {
   return (Array.isArray(fit) ? fit : []).map((point) => normalizeCoords(point)).filter(Boolean);
 }
 
+/**
+ * v2.48 — 지도 여백(fitPadding) 정리 — 네 값이 모두 숫자일 때만 씁니다.
+ * 동선 모드는 아래 순서 패널이 화면을 덮어 검색 결과(SEARCH_RESULT_PADDING)와 여백이 다릅니다.
+ */
+export function normalizeFitPadding(padding) {
+  if (!padding || typeof padding !== 'object') return null;
+  const pick = (key) =>
+    Number.isFinite(Number(padding[key])) ? Math.max(0, Number(padding[key])) : null;
+  const top = pick('top');
+  const right = pick('right');
+  const bottom = pick('bottom');
+  const left = pick('left');
+  if (top === null || right === null || bottom === null || left === null) return null;
+  return { top, right, bottom, left };
+}
+
 // ═════════════════════════════════════════════════════════════
 // 1) 네이버 지도 (1순위)
 // ═════════════════════════════════════════════════════════════
@@ -591,6 +688,10 @@ function NaverMap({
   focusAnchorY = 0.5,
   // v2.45 — 클러스터 배지를 눌렀는데 줌으로 풀 수 없을 때(같은 자리에 겹친 핀) 그 핀들을 넘깁니다
   onClusterPress,
+  // v2.48 — 동선 모드: 코스가 한 화면에 들어오도록 지도 여백을 따로 받습니다.
+  fitPadding = null,
+  // v2.48 — 동선 모드에서는 핀을 하나씩 다 담아야 하므로 클러스터로 묶지 않습니다.
+  clusterPins = true,
 }) {
   const hostRef = useRef(null);
   const mapRef = useRef(null);
@@ -613,6 +714,8 @@ function NaverMap({
   const clusterSigRef = useRef('');
   const [clusters, setClusters] = useState([]);
   const onClusterPressRef = useRef(onClusterPress);
+  // v2.48 — 동선 코스 선(흰 테두리 + 딥 틸) 두 개를 들고 있다가 순서가 바뀌면 경로만 갈아끼웁니다.
+  const routeLinesRef = useRef({ sig: '', casing: null, line: null });
 
   useEffect(() => {
     onSelectRef.current = onSelect;
@@ -657,7 +760,8 @@ function NaverMap({
   /** 줌·이동이 멀추면 다시 묶습니다 (같은 묶음이면 다시 그리지 않습니다) */
   const recomputeClusters = useCallback(() => {
     if (!ready || !mapRef.current) return;
-    const groups = buildClusters(pins, projectPoint, selectedId, categories);
+    // v2.48 — 동선 모드에서는 모든 핀을 하나씩 보여 줍니다(담으려면 핀을 누를 수 있어야).
+    const groups = clusterPins ? buildClusters(pins, projectPoint, selectedId, categories) : [];
     const signature = clusterSignature(groups);
     if (signature === clusterSigRef.current) return;
     clusterSigRef.current = signature;
@@ -665,7 +769,7 @@ function NaverMap({
     groups.forEach((group) => latest.set(group.key, group));
     clusterGroupsRef.current = latest;
     setClusters(groups);
-  }, [ready, pins, selectedId, categories, projectPoint]);
+  }, [ready, pins, selectedId, categories, projectPoint, clusterPins]);
 
   /**
    * 클러스터 배지를 누르면 — 그 무리의 핀들이 화면에서 벌어지게 확대합니다.
@@ -864,6 +968,8 @@ function NaverMap({
       clusterMarkersRef.current.clear();
       meRef.current = { dot: null, circle: null };
       droppedRef.current = null;
+      // v2.48 — 동선 코스 선도 지도와 함께 사라집니다(참조만 비움).
+      routeLinesRef.current = { sig: '', casing: null, line: null };
       const map = mapRef.current;
       mapRef.current = null;
       if (map) {
@@ -890,8 +996,10 @@ function NaverMap({
       if (hidden.has(String(pin.id))) return;
       alive.add(pin.id);
       const isOn = pin.id === selectedId;
+      // v2.48 — 담은 핀은 번호 배지(1, 2, 3…), 나머지는 예전 그대로.
+      const onRoute = Number(pin.routeIndex) > 0;
       const position = new nv.LatLng(coords.lat, coords.lng);
-      const icon = pinIcon(nv, pin, isOn, categories);
+      const icon = onRoute ? routeIcon(nv, pin) : pinIcon(nv, pin, isOn, categories);
 
       let marker = markersRef.current.get(pin.id);
       if (!marker) {
@@ -900,7 +1008,7 @@ function NaverMap({
           map,
           icon,
           title: pin.name || '',
-          zIndex: isOn ? 100 : 1,
+          zIndex: onRoute ? 150 : isOn ? 100 : 1,
           clickable: true,
         });
         nv.Event.addListener(marker, 'click', () => {
@@ -911,7 +1019,7 @@ function NaverMap({
         marker.setPosition(position);
         marker.setIcon(icon);
         marker.setTitle(pin.name || '');
-        marker.setZIndex(isOn ? 100 : 1);
+        marker.setZIndex(onRoute ? 150 : isOn ? 100 : 1);
       }
     });
 
@@ -1011,6 +1119,71 @@ function NaverMap({
       clusterMarkersRef.current.delete(key);
     });
   }, [clusters, ready, expandCluster]);
+
+  // 2-d) v2.48 — 🧭 동선 코스 선: 담은 순서대로 핀을 잇는 선(흰 테두리 + 딥 틸).
+  //   · 2곳 미만이면 지도에서 지웁니다(동선 모드를 끄면 이 길로 사라집니다).
+  //   · 순서가 같은면 경로만 갈아끼우고, 바뀌면 다시 그립니다.
+  const routeSig = useMemo(() => routeSignatureOf(pins), [pins]);
+  useEffect(() => {
+    const map = mapRef.current;
+    const nv = nvRef.current;
+    if (!map || !nv || !ready) return;
+    const ordered = orderedRoutePins(pins);
+    const current = routeLinesRef.current;
+    const clear = () => {
+      if (current.casing) {
+        try {
+          current.casing.setMap(null);
+        } catch (e) {}
+      }
+      if (current.line) {
+        try {
+          current.line.setMap(null);
+        } catch (e) {}
+      }
+      routeLinesRef.current = { sig: '', casing: null, line: null };
+    };
+    if (ordered.length < 2) {
+      clear();
+      return;
+    }
+    const path = ordered.map((pin) => new nv.LatLng(Number(pin.lat), Number(pin.lng)));
+    if (current.sig === routeSig && current.casing && current.line) {
+      try {
+        current.line.setPath(path);
+        current.casing.setPath(path);
+      } catch (e) {}
+      return;
+    }
+    clear();
+    try {
+      const casing = new nv.Polyline({
+        map,
+        path,
+        strokeColor: '#FFFFFF',
+        strokeOpacity: 0.92,
+        strokeWeight: 9,
+        strokeStyle: 'solid',
+        strokeLineCap: 'round',
+        strokeLineJoin: 'round',
+        clickable: false,
+        zIndex: 55,
+      });
+      const line = new nv.Polyline({
+        map,
+        path,
+        strokeColor: ROUTE_COLOR,
+        strokeOpacity: 0.95,
+        strokeWeight: 5,
+        strokeStyle: 'solid',
+        strokeLineCap: 'round',
+        strokeLineJoin: 'round',
+        clickable: false,
+        zIndex: 56,
+      });
+      routeLinesRef.current = { sig: routeSig, casing, line };
+    } catch (e) {}
+  }, [pins, ready, routeSig]);
 
   // 3) 내 위치 파란 점 + 반경 500m 원
   useEffect(() => {
@@ -1150,10 +1323,16 @@ function NaverMap({
     try {
       const bounds = new nv.LatLngBounds();
       fitPoints.forEach((point) => bounds.extend(new nv.LatLng(point.lat, point.lng)));
+      // v2.48 — 동선 모드는 아래 순서 패널만큼 아래를 더 비웁니다(fitPadding).
+      const routePad = normalizeFitPadding(fitPadding);
+      if (routePad) {
+        map.fitBounds(bounds, { ...routePad, maxZoom: SEARCH_FOCUS_ZOOM });
+        return;
+      }
       map.fitBounds(bounds, { ...SEARCH_RESULT_PADDING, maxZoom: SEARCH_FOCUS_ZOOM });
     } catch (e) {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitPoints, fitKey, ready]);
+  }, [fitPoints, fitKey, ready, fitPadding]);
 
   return <View ref={hostRef} style={styles.mapHost} accessibilityLabel="네이버 지도" />;
 }
@@ -1281,6 +1460,12 @@ function pinIcon(nv, pin, selected, categories) {
   return { content: pinIconHtml(pin, selected, categories), anchor: new nv.Point(anchor.x, anchor.y) };
 }
 
+/** v2.48 — 동선에 담긴 핀은 분류 색 동그라미 대신 **번호 배지**로 그립니다. */
+function routeIcon(nv, pin) {
+  const anchor = routePinAnchor();
+  return { content: routePinHtml(pin), anchor: new nv.Point(anchor.x, anchor.y) };
+}
+
 /** 클러스터 배지 마커 (v2.5) — 원 크기 그대로, 기준점은 원 가운데 */
 function clusterIcon(nv, count, color) {
   const size = clusterBadgeSize(count);
@@ -1320,6 +1505,10 @@ function LeafletMap({
   focusAnchorY = 0.5,
   // v2.45 — 줌으로 풀 수 없는 클러스터(같은 자리 핀)는 목록으로
   onClusterPress,
+  // v2.48 — 동선 모드: 코스가 한 화면에 들어오도록 지도 여백을 따로 받습니다.
+  fitPadding = null,
+  // v2.48 — 동선 모드에서는 핀을 하나씩 다 담아야 하므로 클러스터로 묶지 않습니다.
+  clusterPins = true,
 }) {
   const hostRef = useRef(null);
   const mapRef = useRef(null);
@@ -1342,6 +1531,8 @@ function LeafletMap({
   const droppedRef = useRef(null);
   const onLongPressRef = useRef(onLongPress);
   const onClusterPressRef = useRef(onClusterPress);
+  // v2.48 — 동선 코스 선(흰 테두리 + 딥 틸)
+  const routeLinesRef = useRef({ sig: '', casing: null, line: null });
 
   useEffect(() => {
     onSelectRef.current = onSelect;
@@ -1373,7 +1564,8 @@ function LeafletMap({
 
   const recomputeClusters = useCallback(() => {
     if (!ready || !mapRef.current) return;
-    const groups = buildClusters(pins, projectPoint, selectedId, categories);
+    // v2.48 — 동선 모드에서는 모든 핀을 하나씩 보여 줍니다(담으려면 핀을 누를 수 있어야).
+    const groups = clusterPins ? buildClusters(pins, projectPoint, selectedId, categories) : [];
     const signature = clusterSignature(groups);
     if (signature === clusterSigRef.current) return;
     clusterSigRef.current = signature;
@@ -1381,7 +1573,7 @@ function LeafletMap({
     groups.forEach((group) => latest.set(group.key, group));
     clusterGroupsRef.current = latest;
     setClusters(groups);
-  }, [ready, pins, selectedId, categories, projectPoint]);
+  }, [ready, pins, selectedId, categories, projectPoint, clusterPins]);
 
   /**
    * 클러스터 배지를 누르면 그 무리의 핀들이 화면에서 벌어지게 확대 (v2.45 — 네이버와 같은 규칙)
@@ -1554,6 +1746,7 @@ function LeafletMap({
       clusterMarkersRef.current.clear();
       meRef.current = { dot: null, circle: null };
       droppedRef.current = null;
+      routeLinesRef.current = { sig: '', casing: null, line: null };
       const map = mapRef.current;
       mapRef.current = null;
       if (map) {
@@ -1580,10 +1773,12 @@ function LeafletMap({
       if (hidden.has(String(pin.id))) return;
       alive.add(pin.id);
       const isOn = pin.id === selectedId;
-      const anchor = pinAnchor(isOn);
+      // v2.48 — 담은 핀은 번호 배지(1, 2, 3…), 나머지는 예전 그대로.
+      const onRoute = Number(pin.routeIndex) > 0;
+      const anchor = onRoute ? routePinAnchor() : pinAnchor(isOn);
       const icon = L.divIcon({
-        html: pinIconHtml(pin, isOn, categories),
-        className: 'reelpin-pin',
+        html: onRoute ? routePinHtml(pin) : pinIconHtml(pin, isOn, categories),
+        className: onRoute ? 'reelpin-pin-route' : 'reelpin-pin',
         iconSize: [0, 0],
         iconAnchor: [anchor.x, anchor.y],
       });
@@ -1599,7 +1794,9 @@ function LeafletMap({
         marker.setLatLng([coords.lat, coords.lng]);
         marker.setIcon(icon);
       }
-      if (typeof marker.setZIndexOffset === 'function') marker.setZIndexOffset(isOn ? 1000 : 0);
+      if (typeof marker.setZIndexOffset === 'function') {
+        marker.setZIndexOffset(onRoute ? 1500 : isOn ? 1000 : 0);
+      }
     });
 
     if (!didFitRef.current) {
@@ -1694,6 +1891,59 @@ function LeafletMap({
       clusterMarkersRef.current.delete(key);
     });
   }, [clusters, ready, expandCluster]);
+
+  // v2.48 — 🧭 동선 코스 선 (담은 순서대로 핀을 잇는 선 · 흰 테두리 + 딥 틸)
+  const routeSigLeaflet = useMemo(() => routeSignatureOf(pins), [pins]);
+  useEffect(() => {
+    const map = mapRef.current;
+    const L = leafletRef.current;
+    if (!map || !L || !ready) return;
+    const ordered = orderedRoutePins(pins);
+    const current = routeLinesRef.current;
+    const clear = () => {
+      if (current.casing) {
+        try {
+          map.removeLayer(current.casing);
+        } catch (e) {}
+      }
+      if (current.line) {
+        try {
+          map.removeLayer(current.line);
+        } catch (e) {}
+      }
+      routeLinesRef.current = { sig: '', casing: null, line: null };
+    };
+    if (ordered.length < 2) {
+      clear();
+      return;
+    }
+    const latlngs = ordered.map((pin) => [Number(pin.lat), Number(pin.lng)]);
+    if (current.sig === routeSigLeaflet && current.casing && current.line) {
+      try {
+        current.line.setLatLngs(latlngs);
+        current.casing.setLatLngs(latlngs);
+      } catch (e) {}
+      return;
+    }
+    clear();
+    try {
+      const casing = L.polyline(latlngs, {
+        color: '#FFFFFF',
+        weight: 9,
+        opacity: 0.92,
+        lineCap: 'round',
+        lineJoin: 'round',
+      }).addTo(map);
+      const line = L.polyline(latlngs, {
+        color: ROUTE_COLOR,
+        weight: 5,
+        opacity: 0.95,
+        lineCap: 'round',
+        lineJoin: 'round',
+      }).addTo(map);
+      routeLinesRef.current = { sig: routeSigLeaflet, casing, line };
+    } catch (e) {}
+  }, [pins, ready, routeSigLeaflet]);
 
   // 내 위치 파란 점 + 반경 원
   useEffect(() => {
@@ -1810,16 +2060,17 @@ function LeafletMap({
         return;
       }
       if (L && typeof L.latLngBounds === 'function') {
+        const pad = normalizeFitPadding(fitPadding) || SEARCH_RESULT_PADDING;
         map.flyToBounds(L.latLngBounds(fitPoints.map((point) => [point.lat, point.lng])), {
-          paddingTopLeft: [SEARCH_RESULT_PADDING.left, SEARCH_RESULT_PADDING.top],
-          paddingBottomRight: [SEARCH_RESULT_PADDING.right, SEARCH_RESULT_PADDING.bottom],
+          paddingTopLeft: [pad.left, pad.top],
+          paddingBottomRight: [pad.right, pad.bottom],
           maxZoom: SEARCH_FOCUS_ZOOM,
           duration: 0.6,
         });
       }
     } catch (e) {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitPoints, fitKey, ready]);
+  }, [fitPoints, fitKey, ready, fitPadding]);
 
   return <View ref={hostRef} style={styles.mapHost} accessibilityLabel="임시 지도" />;
 }
@@ -1853,6 +2104,12 @@ export default function RealMapView({
   onClusterPress = null,
   // v2.42 — 앱이 화면 끝(홈 인디케이터)까지 그리므로 확대/축소·안내도 이만큼 올립니다(웹은 보통 0).
   bottomLift = 0,
+  // v2.48 — 동선 모드: 코스 여백(fitPadding)과 지도 컨트롤 감추기(hideControls).
+  //   순서 패널이 아래를 덮어 +/− 버튼이 가려지므로 그때만 감춥니다(손가락으로 확대).
+  fitPadding = null,
+  hideControls = false,
+  // v2.48 — 동선 모드: 핀을 하나씩 고르도록 클러스터를 끕니다.
+  clusterPins = true,
 }) {
   const controlsRef = useRef(null);
   // 인증 실패가 이미 확인된 세션이면 곧바로 폴백 지도로 시작합니다.
@@ -1909,6 +2166,8 @@ export default function RealMapView({
     droppedPoint,
     focusAnchorY,
     onClusterPress,
+    fitPadding,
+    clusterPins,
   };
 
   const summary = useMemo(() => {
@@ -1934,7 +2193,7 @@ export default function RealMapView({
         <LeafletMap {...engineProps} onReady={leafletReady} onFail={leafletFail} />
       )}
 
-      {status === 'ready' && (
+      {status === 'ready' && !hideControls && (
         <View style={[styles.zoomCol, { bottom: mapControls.zoomBottom + bottomLift }]} pointerEvents="box-none">
           <Pressable
             style={[styles.zoomBtn, styles.zoomBtnTop]}
@@ -1957,7 +2216,7 @@ export default function RealMapView({
         </View>
       )}
 
-      {!!notice && !hideNotice && (
+      {!!notice && !hideNotice && !hideControls && (
         <View style={[styles.noticeWrap, { bottom: 108 + tabBar.floatTop + bottomLift }]} pointerEvents="none">
           <View style={styles.noticePill}>
             <Ionicons name="information-circle" size={12} color={colors.white} />

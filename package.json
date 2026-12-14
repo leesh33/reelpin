@@ -47,6 +47,7 @@
     "test:build22": "node test/run-tests.mjs build22",
     "test:v244": "node test/run-tests.mjs v244",
     "test:opennow": "node test/run-tests.mjs opennow",
+    "test:route": "node test/run-tests.mjs route",
     "postinstall": "node scripts/patch-expo-modules-core.js"
   },
   "dependencies": {

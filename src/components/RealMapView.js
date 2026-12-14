@@ -42,6 +42,9 @@ export function toEmbedPin(pin, categories) {
     lng: coords.lng,
     color: getCategoryColor((pin && pin.category) || '', categories),
     visited: pin.visited === true,
+    // v2.48 — 🧭 동선 코스: 담은 순서(1부터)와 '흐리게'(담지 않은 핀)를 지도 페이지에 넘깁니다.
+    routeIndex: Number(pin.routeIndex) > 0 ? Number(pin.routeIndex) : 0,
+    dim: pin.dim === true && !(Number(pin.routeIndex) > 0),
   };
 }
 
@@ -67,6 +70,11 @@ export default function RealMapView({
   onClusterPress = null,
   // v2.42 — 앱이 화면 끝(홈 인디케이터)까지 그리므로 확대/축소·안내도 이만큼 올립니다.
   bottomLift = 0,
+  // v2.48 — 동선 모드: 코스 여백과 컨트롤 감추기(순서 패널이 아래를 덮습니다)
+  fitPadding = null,
+  hideControls = false,
+  // v2.48 — 동선 모드에서는 핀을 하나씩 다 담아야 하므로 클러스터로 묶지 않습니다.
+  clusterPins = true,
 }) {
   const webRef = useRef(null);
   const readyRef = useRef(false);
@@ -111,6 +119,10 @@ export default function RealMapView({
       droppedPoint: normalizeCoords(droppedPoint),
       fit: Array.isArray(fit) ? fit.map((point) => normalizeCoords(point)).filter(Boolean) : null,
       fitKey,
+      // v2.48 — 동선 코스의 지도 여백(없으면 지도 페이지 기본값)
+      fitPadding: fitPadding || null,
+      // v2.48 — 동선 모드: 클러스터 끔(모든 핀을 하나씩 눌러 담기)
+      cluster: clusterPins !== false,
       focus: normalizeCoords(focus),
       focusKey,
       focusAnchorY,
@@ -126,6 +138,8 @@ export default function RealMapView({
     droppedPoint,
     fit,
     fitKey,
+    fitPadding,
+    clusterPins,
     focus,
     focusKey,
     focusAnchorY,
@@ -234,7 +248,7 @@ export default function RealMapView({
         </Pressable>
       )}
 
-      {status === 'ready' && (
+      {status === 'ready' && !hideControls && (
         // v2.42 · 빌드 20 — 두 버튼을 **하나의 둥근 박스**로 감싸 `−` 버튼 아래 모서리가
         //   잘린 듯 보이지 않게 했습니다(빌드 19 스크린샷 IMG_9332: "축소버튼도 짤려있어").
         //   모양은 웹(RealMapView.web.js)과 같습니다 — 둥근 네모 + 가운데 1px 구분선.
@@ -263,7 +277,7 @@ export default function RealMapView({
         </View>
       )}
 
-      {status === 'error' && !hideNotice && (
+      {status === 'error' && !hideNotice && !hideControls && (
         <View style={[styles.noticeWrap, { bottom: mapControls.zoomBottom + 52 + bottomLift }]} pointerEvents="none">
           <Pressable style={styles.noticePill} onPress={retry} accessibilityRole="button" accessibilityLabel="지도 다시 불러오기">
             <Ionicons name="information-circle" size={12} color={colors.white} />
