@@ -212,6 +212,13 @@ async function main() {
   check('D5 접근성 이름 — 끄기 안내', openNowChipA11y({ openOnly: true }).indexOf('끄기') >= 0);
   check('D6 빈 상태 문구 — 확인 중이면 기다리라고', openNowEmptyMessage({ checking: true }).indexOf('확인하고') >= 0);
   check('D7 빈 상태 문구 — 확인한 곳 수를 밝힘', openNowEmptyMessage({ checking: false, total: 4 }).indexOf('4곳') >= 0);
+  // 확인된 곳이 0곳일 때 '문을 닫았다' 고 단정하지 않음 (모르는 것과 다른 말)
+  check(
+    'D8 빈 상태 문구 — 아는 곳이 0곳이면 모른다고 말함',
+    openNowEmptyMessage({ checking: false, total: 0 }).indexOf('문 연 곳이 없어요') < 0 &&
+      openNowEmptyMessage({ checking: false, total: 0 }).indexOf('아직 없어요') >= 0,
+    openNowEmptyMessage({ checking: false, total: 0 })
+  );
 
   // ── E. 실화면(SSR) + 배선 ───────────────────────────────────
   const FIXTURE_PINS = [

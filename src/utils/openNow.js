@@ -129,7 +129,8 @@ export function openNowEmptyMessage(options = {}) {
   const total = Number(options.total) > 0 ? Math.floor(Number(options.total)) : 0;
   if (options.checking === true) return '영업시간을 확인하고 있어요…';
   if (total > 0) return '지금 문 연 곳이 없어요 · 영업시간을 확인한 ' + total + '곳 기준';
-  return '지금 문 연 곳이 없어요';
+  // 확인된 영업시간이 하나도 없을 때 '문 연 곳이 없다'고 단정하지 않습니다 (모르는 것과 다른 말)
+  return '영업시간을 확인한 곳이 아직 없어요 · 핀을 열면 확인해 둘게요';
 }
 
 /**
