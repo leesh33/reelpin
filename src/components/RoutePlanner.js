@@ -22,6 +22,7 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
+import LayerSheet from './LayerSheet';
 import { colors, mapControls, radius, typography } from '../theme';
 import {
   ROUTE_COLOR,
@@ -100,6 +101,7 @@ export function RoutePanel({
   onOptimize,
   onCopy,
   onOpenMap,
+  onOpenPicker,
   bottomLift = 0,
 }) {
   const list = Array.isArray(stops) ? stops : [];
@@ -109,12 +111,19 @@ export function RoutePanel({
     <View style={[styles.panel, { bottom: mapControls.floatLift + 6 + bottomLift }]} testID="route-panel">
       <View style={styles.handle} />
       <View style={styles.panelHead}>
-        <Text style={styles.panelTitle}>
-          {list.length ? '코스 ' + list.length + '곳' : '코스 만들기'}
-        </Text>
-        <Text style={styles.panelTotal} numberOfLines={1} testID="route-total">
-          {list.length >= 2 ? routeTotalText(totals || {}) : routeEmptyText(list.length)}
-        </Text>
+        <Text style={styles.panelTitle}>{list.length ? '코스 ' + list.length + '곳' : '코스 만들기'}</Text>
+        {typeof onOpenPicker === 'function' ? (
+          <Pressable
+            style={({ pressed }) => [styles.addBtn, pressed && styles.actionPressed]}
+            onPress={onOpenPicker}
+            accessibilityRole="button"
+            accessibilityLabel="코스에 담을 곳 고르기"
+            testID="route-add"
+          >
+            <Ionicons name="add" size={13} color={colors.white} />
+            <Text style={styles.addText}>담기</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       {list.length ? (
@@ -198,12 +207,16 @@ export function RoutePanel({
         </ScrollView>
       ) : (
         <View style={styles.emptyWrap} testID="route-empty">
-          <Text style={styles.emptyTitle}>지도에서 장소를 탭하세요</Text>
+          <Text style={styles.emptyTitle}>지도에서 장소를 탭하거나 [담기]</Text>
           <Text style={styles.emptySub}>
             저장한 핀을 {ROUTE_MAX}곳까지 담으면 가장 짧은 순서로 코스를 잡아 드려요.
           </Text>
         </View>
       )}
+
+      <Text style={styles.panelTotal} numberOfLines={1} testID="route-total">
+        {list.length >= 2 ? routeTotalText(totals || {}) : routeEmptyText(list.length)}
+      </Text>
 
       <View style={styles.actions}>
         <Pressable
@@ -244,7 +257,6 @@ export function RoutePanel({
 }
 
 const styles = StyleSheet.create({
-  // ── 위쪽 바 ────────────────────────────────────────────────
   topWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -350,23 +362,40 @@ const styles = StyleSheet.create({
   },
   panelHead: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     gap: 8,
     marginBottom: 6,
   },
   panelTitle: {
+    flex: 1,
+    minWidth: 0,
     color: colors.white,
     fontSize: 13.5,
     fontWeight: '800',
     letterSpacing: -0.3,
   },
   panelTotal: {
-    flex: 1,
-    minWidth: 0,
     color: '#9FB0C8',
     fontSize: 10.5,
     fontWeight: '700',
     textAlign: 'right',
+    marginTop: 2,
+    marginBottom: 2,
+  },
+  addBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 24,
+    paddingHorizontal: 9,
+    borderRadius: 999,
+    backgroundColor: ROUTE_COLOR,
+  },
+  addText: {
+    color: colors.white,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: -0.2,
   },
   list: {
     // 남은 높이에서만 스크롤 — 위 헤더·아래 버튼은 늘 보입니다.
@@ -499,6 +528,166 @@ const styles = StyleSheet.create({
   actionTextDim: {
     color: '#9FB0C8',
   },
+  // ── 담을 곳 고르기 (목록) ──────────────────────────────────
+  pickerList: {
+    padding: 14,
+    paddingBottom: 22,
+  },
+  pickerHint: {
+    ...typography.tiny,
+    fontSize: 11.5,
+    color: '#64748B',
+    marginBottom: 10,
+  },
+  pickRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 7,
+    borderRadius: radius.lg,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  pickRowOn: {
+    borderColor: ROUTE_COLOR,
+    backgroundColor: colors.brandSoft,
+  },
+  pickRowPressed: {
+    opacity: 0.85,
+  },
+  pickBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F1F5F9',
+  },
+  pickBadgeOn: {
+    backgroundColor: ROUTE_COLOR,
+  },
+  pickBadgeText: {
+    color: colors.white,
+    fontSize: 11.5,
+    fontWeight: '900',
+  },
+  pickTextWrap: { flex: 1, minWidth: 0 },
+  pickName: {
+    color: colors.text,
+    fontSize: 13.5,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  pickMeta: {
+    ...typography.tiny,
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  pickerFooter: {
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 14,
+  },
+  pickerDone: {
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: ROUTE_COLOR,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickerDoneText: {
+    color: colors.white,
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
 });
+
+/**
+ * 코스에 담을 곳 고르기 — 지도에서 18px 핀을 정확히 누르기 어려울 때를 위한 **이름 목록**.
+ * (지도 탭·목록 선택 둘 다 같은 `toggleRoutePin` 을 쓰므로 담긴 순서·자동 정렬이 똑같습니다)
+ */
+export function RoutePickerSheet({ visible = false, pins = [], selectedIds = [], max = ROUTE_MAX, onToggle, onClose }) {
+  const list = Array.isArray(pins) ? pins : [];
+  const ids = (Array.isArray(selectedIds) ? selectedIds : []).map((id) => String(id));
+  const selected = new Set(ids);
+  const full = ids.length >= max;
+  return (
+    <LayerSheet
+      visible={visible}
+      onClose={onClose}
+      icon="add"
+      title="코스에 담을 곳"
+      closeLabel="담기 닫기"
+      height="66%"
+      overlayTestID="route-picker-overlay"
+      testID="route-picker"
+      headerTestID="route-picker-header"
+      closeTestID="route-picker-close"
+      zIndex={50}
+      footer={
+        <View style={styles.pickerFooter}>
+          <Pressable
+            style={({ pressed }) => [styles.pickerDone, pressed && styles.actionPressed]}
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="담기 완료"
+            testID="route-picker-done"
+          >
+            <Text style={styles.pickerDoneText}>완료 · {ids.length}곳 담음</Text>
+          </Pressable>
+        </View>
+      }
+    >
+      <ScrollView contentContainerStyle={styles.pickerList} testID="route-picker-list">
+        <Text style={styles.pickerHint}>
+          {full
+            ? max + '곳을 모두 담았어요 · 하나를 빼야 더 담을 수 있어요'
+            : '눌러서 담기 · ' + ids.length + ' / ' + max + '곳'}
+        </Text>
+        {list.map((pin) => {
+          const on = selected.has(String(pin.id));
+          const order = on ? ids.indexOf(String(pin.id)) + 1 : 0;
+          return (
+            <Pressable
+              key={String(pin.id)}
+              style={({ pressed }) => [styles.pickRow, on && styles.pickRowOn, pressed && styles.pickRowPressed]}
+              onPress={() => onToggle(pin.id)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={(on ? '빼기 ' : '담기 ') + pin.name}
+              testID={'route-picker-row-' + pin.id}
+            >
+              <View style={[styles.pickBadge, on && styles.pickBadgeOn]}>
+                {on ? (
+                  <Text style={styles.pickBadgeText}>{order}</Text>
+                ) : (
+                  <Ionicons name="add" size={13} color="#64748B" />
+                )}
+              </View>
+              <View style={styles.pickTextWrap}>
+                <Text style={styles.pickName} numberOfLines={1}>
+                  {pin.name || '이름 없는 장소'}
+                </Text>
+                <Text style={styles.pickMeta} numberOfLines={1}>
+                  {[pin.category, pin.area].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+              <Ionicons
+                name={on ? 'checkmark-circle' : 'ellipse-outline'}
+                size={18}
+                color={on ? ROUTE_COLOR : '#CBD5E1'}
+              />
+            </Pressable>
+          );
+        })}
+        {!list.length ? <Text style={styles.pickerHint}>좌표가 있는 저장 핀이 없어요</Text> : null}
+      </ScrollView>
+    </LayerSheet>
+  );
+}
 
 export default RoutePanel;

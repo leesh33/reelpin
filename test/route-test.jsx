@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import MapScreen from '../src/screens/MapScreen';
 import MapToolsMenu from '../src/components/MapToolsMenu';
-import { RoutePanel, RouteTopBar, ROUTE_PANEL_MAX_HEIGHT } from '../src/components/RoutePlanner';
+import { RoutePanel, RoutePickerSheet, RouteTopBar, ROUTE_PANEL_MAX_HEIGHT } from '../src/components/RoutePlanner';
 import {
   ROUTE_FIT_PADDING,
   ROUTE_MAX,
@@ -352,10 +352,40 @@ async function main() {
     (panelHtml.match(/1\.1km · 도보 약 17분/g) || []).length
   );
   check('G16 순서 패널 — 코스 복사 · 최적 순서로 버튼', panelHtml.indexOf('route-copy') > 0 && panelHtml.indexOf('route-optimize') > 0);
+  const panelWithPicker = renderToString(
+    <RoutePanel stops={stops3} legs={legs3} totals={totals3} onMove={noop} onRemove={noop} onOptimize={noop} onCopy={noop} onOpenPicker={noop} />
+  );
+  check('G16b 순서 패널 — [담기] 로 이름 목록을 연다', panelWithPicker.indexOf('route-add') > 0 && panelWithPicker.indexOf('>담기<') > 0);
   check('G17 순서 패널 — 총 거리 요약', panelHtml.indexOf('총 ') > 0 && panelHtml.indexOf('차량 약') > 0);
   check('G18 순서 패널 — 줄마다 순서 바꾸기·빼기·지도 열기', panelHtml.indexOf('route-up-b') > 0 && panelHtml.indexOf('route-remove-b') > 0 && panelHtml.indexOf('route-map-b') > 0);
   const emptyPanel = renderToString(<RoutePanel stops={[]} legs={[]} totals={null} onMove={noop} onRemove={noop} onOptimize={noop} onCopy={noop} />);
-  check('G19 담은 곳이 없으면 안내 문구', emptyPanel.indexOf('지도에서 장소를 탭하세요') > 0);
+  check('G19 담은 곳이 없으면 안내 문구', emptyPanel.indexOf('지도에서 장소를 탭하거나 [담기]') > 0);
+
+  const pickerPins = [
+    pinFixture('a', 37.5, 127.0),
+    pinFixture('b', 37.51, 127.0),
+    pinFixture('c', 37.52, 127.0),
+    pinFixture('d', 37.53, 127.0),
+  ];
+  const pickerHtml = renderToString(
+    <RoutePickerSheet visible pins={pickerPins} selectedIds={['c', 'a']} max={ROUTE_MAX} onToggle={noop} onClose={noop} />
+  );
+    check(
+    'G19b 담기 목록 — 담은 곳은 번호, 나머지는 + 로 그린다',
+    pickerHtml.indexOf('route-picker-row-a') > 0 &&
+      pickerHtml.indexOf('route-picker-row-d') > 0 &&
+      pickerHtml.indexOf('route-picker-done') > 0 &&
+      /완료 ·[\s\S]{0,40}곳 담음/.test(pickerHtml)
+  );
+  check(
+    'G19c 담기 목록 — 담은 순서 번호가 실제 순서(1=c, 2=a)', 
+    /data-testid="route-picker-row-c"[\s\S]{0,400}?>1</.test(pickerHtml) &&
+      /data-testid="route-picker-row-a"[\s\S]{0,400}?>2</.test(pickerHtml)
+  );
+  const pickerFull = renderToString(
+    <RoutePickerSheet visible pins={pickerPins} selectedIds={['a', 'b', 'c', 'd', 'e']} max={ROUTE_MAX} onToggle={noop} onClose={noop} />
+  );
+  check('G19d 5곳이면 더 담기 전에 빼라고 안내', pickerFull.indexOf('하나를 빼야 더 담을 수 있어요') > 0);
 
   const mapHtml = renderToString(
     <MapScreen pins={[pinFixture('a', 37.5, 127.0), pinFixture('b', 37.6, 127.0)]} selectedPinId={null} onSelectPin={noop} radiusMeters={500} onGoPaste={noop} onToast={noop} />
@@ -384,6 +414,12 @@ async function main() {
   check(
     'G25 지도 화면 — 끄면 필터·검색·지도는 그대로 돌아온다',
     /const exitRoute = useCallback\(\(\) => \{\s*setRouteMode\(false\);/.test(screenSource)
+  );
+  check(
+    'G26 지도 화면 — [담기] 목록을 같은 담기/빼기로 연결한다',
+    screenSource.indexOf('<RoutePickerSheet') > 0 &&
+      screenSource.indexOf('onToggle={toggleRoutePin}') > 0 &&
+      screenSource.indexOf('onOpenPicker={() => setRoutePickerOpen(true)}') > 0
   );
 
   // ── H. 네이티브 지도 페이지 ──────────────────────────────────

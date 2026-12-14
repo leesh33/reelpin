@@ -9,7 +9,7 @@ import FilterChips from '../components/FilterChips';
 // v2.47 — 지도 상단 필터 줄 고정 `지금 영업 중` 토글 (1초 필터)
 import OpenNowChip from '../components/OpenNowChip';
 // v2.48 — 🧭 동선 짜기: 위쪽 안내 바 + 아래쪽 순서 패널 (지도 위 카드 · 레이어 팝업 아님)
-import { RoutePanel, RouteTopBar } from '../components/RoutePlanner';
+import { RoutePanel, RoutePickerSheet, RouteTopBar } from '../components/RoutePlanner';
 import {
   ROUTE_FIT_PADDING,
   ROUTE_FULL_MESSAGE,
@@ -191,6 +191,8 @@ export default function MapScreen({
   const [routeMode, setRouteMode] = useState(false);
   const [routeIds, setRouteIds] = useState([]);
   const [routeManual, setRouteManual] = useState(false);
+  // v2.48 — 지도에서 작은 핀을 정확히 누르기 어려울 때를 위한 **이름 목록**으로 담기
+  const [routePickerOpen, setRoutePickerOpen] = useState(false);
   const routeModeRef = useRef(false);
   useEffect(() => {
     routeModeRef.current = routeMode;
@@ -299,6 +301,17 @@ export default function MapScreen({
     onListSheetChange(view === 'list');
     return () => onListSheetChange(false);
   }, [view, onListSheetChange]);
+
+  /**
+   * v2.48 — 동선 [담기] 목록도 레이어 팝업이라, 열린 동안 하단 탭바를 숨깁니다.
+   *   (탭바가 시트 바닥 [완료] 버튼을 덮어 누를 수 없던 문제 — 목록 보기와 같은 처리)
+   */
+  useEffect(() => {
+    if (!routePickerOpen) return undefined;
+    if (typeof onListSheetChange !== 'function') return undefined;
+    onListSheetChange(true);
+    return () => onListSheetChange(false);
+  }, [routePickerOpen, onListSheetChange]);
 
   // v2.19 — 컬렉션만 보기: 지금 걸린 컬렉션과 그 핀 id 집합 (아래 필터·효과가 함께 씁니다)
   const collectionActive = Boolean(collectionFilter && collectionFilter.id);
@@ -1188,6 +1201,7 @@ export default function MapScreen({
     if (typeof onSelectPin === 'function') onSelectPin(null);
     setRouteMode(true);
     setRouteManual(false);
+    setRoutePickerOpen(false);
     // 담을 수 있는 핀이 한눈에 퍼져 보이게 지도를 맞춥니다 — 겹쳐서 배지 하나로 묶이면
     //   (클러스터) 담으려고 눌러도 펼쳐지지 않기 때문입니다.
     const allCoords = usable
@@ -1220,6 +1234,7 @@ export default function MapScreen({
     setRouteMode(false);
     setRouteIds([]);
     setRouteManual(false);
+    setRoutePickerOpen(false);
     showToast('동선 짜기를 끝냈어요');
   }, [showToast]);
 
@@ -1295,6 +1310,14 @@ export default function MapScreen({
   const openRoutePlace = useCallback((pin) => {
     if (pin) openMap(pin, 'naver');
   }, []);
+
+  /** [담기] 목록에 보일 핀 — 좌표가 있고(컬렉션을 보는 중이면 그 컬렉션) 내 핀만 */
+  const routePickerPins = useMemo(() => {
+    const base = collectionActive
+      ? (Array.isArray(pins) ? pins : []).filter((pin) => pin && collectionIdSet.has(String(pin.id)))
+      : pins;
+    return routablePins(base);
+  }, [pins, collectionActive, collectionIdSet]);
 
   return (
     <View style={styles.root}>
@@ -1646,6 +1669,7 @@ export default function MapScreen({
             onOptimize={optimizeRouteNow}
             onCopy={copyRoute}
             onOpenMap={openRoutePlace}
+            onOpenPicker={() => setRoutePickerOpen(true)}
           />
         )}
 
@@ -1754,6 +1778,18 @@ export default function MapScreen({
             ))}
           </ScrollView>
         </LayerSheet>
+      )}
+
+      {/* v2.48 — 🧭 코스에 담을 곳 고르기 (이름 목록) — 지도 핀을 정확히 누르기 어려울 때 */}
+      {routeMode && routePickerOpen && (
+        <RoutePickerSheet
+          visible
+          pins={routePickerPins}
+          selectedIds={routeIds}
+          max={ROUTE_MAX}
+          onToggle={toggleRoutePin}
+          onClose={() => setRoutePickerOpen(false)}
+        />
       )}
 
       {/* v2.5 — 📋 목록 보기: v2.19.1 — 전체 화면을 갈아끼우지 않고 **내 정보·돋보기와 같은
