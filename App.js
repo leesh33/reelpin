@@ -81,6 +81,18 @@ import {
   suggestCategoryColor,
 } from './src/utils/categories';
 import { clearShareFromLocation, readShareFromLocation, buildShareUrl, canNativeShare, nativeShare, shareMessage } from './src/utils/shareMap';
+// v2.51.0 — 📲 공유 시트(인스타·유튜브·지도) → 저장 화면 바로 추출
+import {
+  asksForPasteTab,
+  clearSharedLinkFromLocation,
+  normalizeSharedLink,
+  readSharedLinkFromLocation,
+  sharedLinkRequest,
+  sharedToastMessage,
+} from './src/services/shareIntent';
+import { isNativeShareAvailable, onNativeShare, readNativeShare } from './src/services/shareIntentNative';
+// v2.51.0 — 📍 앱을 꺼도 근처 500m 알림: 핀이 바뀔 때 감시 목록만 조용히 갱신
+import { syncBackgroundNearbyPins } from './src/services/backgroundNearby';
 import {
   createCollection,
   addPinsToCollection,
@@ -495,6 +507,81 @@ function AppShell() {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 2400);
   }, []);
+
+  /**
+   * v2.51.0 — 📲 공유 시트로 들어온 링크를 **저장 화면에 채우고 바로 추출**합니다.
+   *   · iOS·Android : 인스타·유튜브·지도 앱에서 `공유 → 릴스핀` (expo-share-intent)
+   *   · 웹          : `?shared_url=…` (PWA Web Share Target) · `?tab=paste` (홈 화면 바로가기)
+   * 링크가 없으면 아무 것도 하지 않습니다(예전 동작 그대로).
+   */
+  const openSharedLink = useCallback(
+    (raw) => {
+      const link = normalizeSharedLink(raw);
+      if (!link) return false;
+      pasteRequestId.current += 1;
+      setPasteRequest({
+        ...sharedLinkRequest(link, pasteRequestId.current),
+        shareText: link.text,
+        sourceLabel: link.sourceLabel,
+      });
+      setAlertOpen(false);
+      setMenuOpen(false);
+      setFeedbackOpen(false);
+      setTab('paste');
+      showToast(sharedToastMessage(link), 'pro');
+      return true;
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    if (!ready) return undefined;
+    let alive = true;
+    const apply = (raw) => {
+      if (alive) openSharedLink(raw);
+    };
+
+    if (Platform.OS === 'web') {
+      const webLink = readSharedLinkFromLocation();
+      if (webLink) {
+        apply(webLink);
+        clearSharedLinkFromLocation();
+      } else {
+        try {
+          if (typeof window !== 'undefined' && asksForPasteTab(String(window.location.search || ''))) {
+            setTab('paste');
+          }
+        } catch (e) {
+          /* 주소를 못 읽으면 그냥 지도 탭 */
+        }
+      }
+      return () => {
+        alive = false;
+      };
+    }
+
+    if (!isNativeShareAvailable()) return undefined;
+    // ① 앱이 **공유로 새로 열렸을 때**
+    Linking.getInitialURL()
+      .then((url) => {
+        if (!alive) return;
+        const payload = readNativeShare(url);
+        if (payload) apply(payload);
+      })
+      .catch(() => {});
+    // ② 앱이 켜져 있는 동안 공유가 들어올 때
+    const off = onNativeShare(apply);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [ready, openSharedLink]);
+
+  // v2.51.0 — 📍 근처 500m 알림이 켜져 있으면 감시할 핀 목록만 따라 갱신합니다. (꺼져 있으면 아무 것도 안 함)
+  useEffect(() => {
+    if (!ready) return;
+    syncBackgroundNearbyPins(pins).catch(() => {});
+  }, [pins, ready]);
 
   // ── v2.1 · 클라우드 동기화 ────────────────────────────────
   // 화면 상태(pins)를 비동기 콜백에서도 최신으로 읽기 위한 거울

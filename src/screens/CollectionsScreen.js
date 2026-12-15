@@ -34,6 +34,8 @@ import {
   pinsOfCollection,
 } from '../utils/collections';
 import { buildShareUrl, canNativeShare, nativeShare } from '../utils/shareMap';
+// v2.51.0 — 🏅 동네 정복 스탬프 (저장한 곳을 동네별로 모아 뱃지로)
+import StampCard from '../components/StampCard';
 // v2.50.0 — 🤝 공동 컬렉션(보드) · 🗳️ 맛집 투표: 카드 한 줄 요약·코드 검사
 import { BOARD_CODE_LENGTH, boardStatusLine, normalizeBoardCode } from '../utils/boards';
 import { cardShadow, colors, radius, tabBar, typography } from '../theme';
@@ -473,6 +475,8 @@ export default function CollectionsScreen({
           showsVerticalScrollIndicator={false}
           testID="collections-list"
         >
+          {/* v2.51.0 — 🏅 동네 정복 스탬프: 저장한 곳을 동네별로 묶어 보여 줍니다(웹·네이티브 공통) */}
+          <StampCard pins={pins} />
           {/* ── v2.32 🖼️ 운영자 추천 · 기획전 — 사진형 포스터 카드 (좌우로 넘겨 보기)
               v2.32.1 — `SHOW_CURATED_FEED = false` 인 동안에는 그리지 않습니다. ── */}
           {curatedFeedOn && curated.length ? (

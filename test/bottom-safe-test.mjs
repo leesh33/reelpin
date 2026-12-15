@@ -47,8 +47,8 @@ const collectionsSource = read('src/screens/CollectionsScreen.js');
 const profileSource = read('src/screens/ProfileScreen.js');
 
 // ── 1. 빌드 번호 ─────────────────────────────────────────────
-check('빌드 24: app.json ios.buildNumber = 24', String(appJson.ios.buildNumber) === '24', appJson.ios.buildNumber);
-check('빌드 22: 버전은 2.40.1 그대로', appJson.version === '2.40.1', appJson.version);
+check('빌드 25: app.json ios.buildNumber = 25', String(appJson.ios.buildNumber) === '25', appJson.ios.buildNumber);
+check('빌드 25: 버전은 2.41.0', appJson.version === '2.41.0', appJson.version);
 
 // ── 2. 루트: 화면 끝까지 (A) ──────────────────────────────────
 check(

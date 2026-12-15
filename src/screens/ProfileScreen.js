@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text, AppTextInput as TextInput } from '../components/AppText';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,6 +27,13 @@ import { useSheetBodyScroll } from '../components/useSheetSwipeDismiss';
 import CategoryColorPicker from '../components/CategoryColorPicker';
 // v2.40.0 — 🗑️ 회원탈퇴 2단계 확인 (App Store 5.1.1(v))
 import DeleteAccountModal from '../components/DeleteAccountModal';
+// v2.51.0 — 📍 앱을 꺼도 근처 500m 알림 (네이티브 전용 · 웹은 안내만)
+import {
+  disableBackgroundNearby,
+  enableBackgroundNearby,
+  isBackgroundNearbySupported,
+  readNearbyState,
+} from '../services/backgroundNearby';
 
 const RADIUS_OPTIONS = [
   { value: 300, label: '300m', hint: '골목 단위' },
@@ -565,7 +572,7 @@ export const SUB_PAGES = {
 /** v2.40.0 — 회원탈퇴처럼 되돌릴 수 없는 행의 색 */
 const DANGER = '#B91C1C';
 
-export const APP_INFO_VERSION = '릴스핀 v2.40.1';
+export const APP_INFO_VERSION = '릴스핀 v2.41.0';
 export const APP_INFO_BUNDLE = 'com.odol.reelpin';
 
 /**
@@ -656,6 +663,9 @@ export function AlertsSetting({
   radiusMeters = 300,
   notifyPermission = 'default',
   onOpenRadius,
+  // v2.51.0 — 📍 앱을 꺼도 근처 500m 알림 (감시할 핀 목록 · 안내 토스트)
+  pins = [],
+  onToast,
 }) {
   const radiusLabel = radiusMeters >= 1000 ? '1km' : radiusMeters + 'm';
   const permissionNote =
@@ -714,6 +724,103 @@ export function AlertsSetting({
         onPress={onOpenRadius}
         testID="alerts-setting-radius"
       />
+
+      {/* v2.51.0 — 📍 앱을 꺼 두어도 알려 주는 근처 500m 알림 */}
+      <View style={styles.rowDivider} />
+      <BackgroundNearbySetting pins={pins} onToast={onToast} />
+    </View>
+  );
+}
+
+/**
+ * v2.51.0 — 📍 「앱을 꺼도 근처 500m 알림」 설정 줄.
+ *
+ *   · 기본 OFF. 사용자가 직접 켰을 때만 위치(항상 허용)·알림 권한을 묻고 백그라운드 감시를 시작합니다.
+ *   · 웹에서는 켤 수 없습니다(브라우저가 앱을 꺼 둔 위치 감시를 허용하지 않음) → 같은 자리에 안내만 보여 줍니다.
+ *   · 실패(권한 거절 등)는 그 이유를 토스트로 그대로 알려 줍니다. 체크가 켜진 척하지 않습니다.
+ */
+export function BackgroundNearbySetting({ pins = [], onToast }) {
+  const supported = isBackgroundNearbySupported();
+  const [enabled, setEnabled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pinCount, setPinCount] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    readNearbyState()
+      .then((state) => {
+        if (!alive) return;
+        setEnabled(Boolean(state.enabled));
+        setPinCount(Number(state.pinCount) || 0);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [supported]);
+
+  const toggle = async () => {
+    if (busy || !supported) return;
+    setBusy(true);
+    let result;
+    try {
+      result = enabled ? await disableBackgroundNearby() : await enableBackgroundNearby(pins);
+    } catch (e) {
+      result = { ok: false, message: '잠시 후 다시 시도해 주세요' };
+    }
+    const next = await readNearbyState().catch(() => ({ enabled: false, pinCount: 0 }));
+    setEnabled(Boolean(next.enabled));
+    setPinCount(Number(next.pinCount) || 0);
+    setBusy(false);
+    if (typeof onToast === 'function' && result && result.message) {
+      onToast(result.message, result.ok ? 'pro' : undefined);
+    }
+  };
+
+  const hint = !supported
+    ? '웹에서는 앱을 열어 둘 때만 알려드려요 · 아이폰·안드로이드 앱에서 켤 수 있어요'
+    : enabled
+    ? '앱을 꺼 두어도 저장한 곳 500m 안에서 알려드려요 · 같은 곳은 24시간에 한 번'
+    : '켜면 위치를 "항상 허용"으로 한 번 묻습니다 · 같은 곳은 24시간에 한 번만';
+
+  return (
+    <View testID="background-nearby-setting">
+      <View style={styles.alertHead}>
+        <View style={styles.alertHeadText}>
+          <Text style={styles.cardTitle}>앱을 꺼도 알림</Text>
+          <Text style={styles.cardHint}>{hint}</Text>
+        </View>
+        <Pressable
+          style={[styles.switchTrack, enabled && styles.switchTrackOn, !supported && styles.switchTrackOff]}
+          onPress={toggle}
+          accessibilityRole="switch"
+          accessibilityLabel={'앱을 꺼도 알림 ' + (enabled ? '끄기' : '켜기')}
+          accessibilityState={{ checked: enabled, disabled: !supported || busy }}
+          aria-checked={enabled}
+          disabled={!supported || busy}
+          testID="background-nearby-toggle"
+        >
+          <View style={[styles.switchThumb, enabled && styles.switchThumbOn]} />
+        </Pressable>
+      </View>
+      <View style={[styles.alertState, enabled && styles.alertStateOn]}>
+        <Ionicons
+          name={enabled ? 'walk-outline' : 'walk'}
+          size={13}
+          color={enabled ? colors.visitDark : colors.textMuted}
+        />
+        <Text style={[styles.alertStateText, enabled && styles.alertStateTextOn]}>
+          {enabled
+            ? '켜짐 · 안 가본 ' + pinCount + '곳을 지켜보는 중'
+            : '꺼짐 · 앱을 열었을 때만 알려드려요'}
+        </Text>
+      </View>
+      <View style={styles.noticeRow}>
+        <Ionicons name="shield-checkmark-outline" size={14} color={colors.textMuted} />
+        <Text style={styles.noticeText}>
+          위치는 알림을 보낼지 판단하는 데만 쓰고, 어디로도 보내지 않아요.
+        </Text>
+      </View>
     </View>
   );
 }
@@ -1207,6 +1314,8 @@ export default function ProfileScreen({
                 radiusMeters={radiusMeters}
                 notifyPermission={notifyPermission}
                 onOpenRadius={() => setSub('radius')}
+                pins={pins}
+                onToast={onToast}
               />
             ) : null}
             {sub === 'about' ? <AppInfoCard cloudUser={cloudUser} /> : null}
@@ -1453,6 +1562,10 @@ const styles = StyleSheet.create({
   },
   switchTrackOn: {
     backgroundColor: colors.visit,
+  },
+  // v2.51.0 — 지원하지 않는 환경(웹)의 스위치: 눌러도 안 된다는 게 보이게 흐리게
+  switchTrackOff: {
+    opacity: 0.45,
   },
   switchThumb: {
     width: 22,

@@ -1,6 +1,6 @@
 {
   "name": "reelpin",
-  "version": "2.40.1",
+  "version": "2.41.0",
   "description": "릴스핀(Reelspin) — 릴스·쇼츠에서 본 맛집을 내 지도에 핀으로 저장하고, 그 동네에 도착하면 알려 주는 앱",
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
@@ -50,7 +50,7 @@
     "test:route": "node test/run-tests.mjs route",
     "test:logbook": "node test/run-tests.mjs logbook",
     "test:boards": "node test/run-tests.mjs boards",
-    "postinstall": "node scripts/patch-expo-modules-core.js"
+    "postinstall": "node scripts/patch-expo-modules-core.js && node scripts/patch-xcode-share-extension.js"
   },
   "dependencies": {
     "@expo/metro-runtime": "~3.2.3",
@@ -61,11 +61,16 @@
     "expo": "~51.0.39",
     "expo-build-properties": "^0.12.5",
     "expo-clipboard": "~6.0.3",
+    "expo-constants": "~16.0.2",
     "expo-font": "~12.0.10",
     "expo-image-manipulator": "~12.0.5",
     "expo-image-picker": "~15.1.0",
+    "expo-linking": "~6.3.1",
     "expo-location": "~17.0.1",
+    "expo-notifications": "~0.28.19",
+    "expo-share-intent": "^2.7.0",
     "expo-status-bar": "~1.12.1",
+    "expo-task-manager": "~11.8.2",
     "expo-web-browser": "~13.0.3",
     "react": "18.2.0",
     "react-dom": "18.2.0",

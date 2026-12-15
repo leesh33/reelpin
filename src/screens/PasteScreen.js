@@ -131,7 +131,13 @@ export default function PasteScreen({
     if (request.mode === 'photo' && !canUsePhoto) setMode('link');
     else setMode(request.mode === 'search' ? 'search' : 'link');
     const wantedQuery = String(request.query == null ? '' : request.query);
+    // v2.51.0 — 인스타·유튜브·지도 앱에서 `공유 → 릴스핀`으로 들어온 링크:
+    //   저장 화면을 링크 탭으로 열고 **그 링크를 채운 뒤 바로 추출**합니다.
+    const wantedUrl = String(request.url == null ? '' : request.url);
+    setUrl(wantedUrl);
     setQuery(wantedQuery);
+    setMemo('');
+    setMemoAutoFilled(false);
     setError('');
     setCandidates([]);
     setSelectedIds([]);
@@ -144,6 +150,8 @@ export default function PasteScreen({
      *   (v2.34.0 의 정확도 → 가까운 순 정렬 · 거리 배지를 그대로 탑니다)
      */
     if (request.auto && request.mode === 'search' && wantedQuery.trim()) runSearch(wantedQuery);
+    // v2.51.0 — 공유로 받은 링크도 같은 방식으로 **바로 추출**을 시작합니다.
+    if (request.auto && request.mode === 'link' && wantedUrl.trim()) runExtract(wantedUrl);
   }, [request, canUsePhoto]);
   /**
    * v2.14 — 분석이 도는 동안 다른 탭으로 옮겨 갈 수 있습니다(탭은 잠그지 않습니다).

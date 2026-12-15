@@ -95,16 +95,21 @@ check('app.json: NSCameraUsageDescription (카메라 · 한국어)',
   String(plist.NSCameraUsageDescription || '').indexOf('카메라') >= 0);
 check('app.json: NSPhotoLibraryAddUsageDescription (사진 저장 · 한국어)',
   String(plist.NSPhotoLibraryAddUsageDescription || '').indexOf('사진') >= 0);
-check('app.json: 위치 권한은 사용 중일 때만(WhenInUse) · Always 키 없음',
-  String(plist.NSLocationWhenInUseUsageDescription || '').indexOf('위치') >= 0 &&
-    !plist.NSLocationAlwaysAndWhenInUseUsageDescription && !plist.NSLocationAlwaysUsageDescription);
+// v2.51.0 — 📍 앱을 꺼도 근처 500m 알림을 위해 Always 권한 문구를 **일부러** 넣었습니다.
+//   (사용자가 설정에서 직접 켤 때만 요청 · 문구에 '500m' 와 '서버로 보내지 않습니다' 가 있어야 함)
+check('app.json: 위치 권한(사용 중) 한국어 문구',
+  String(plist.NSLocationWhenInUseUsageDescription || '').indexOf('위치') >= 0);
+check('app.json: Always 권한은 근처 500m 알림 용도로만 · 한국어 안내',
+  String(plist.NSLocationAlwaysAndWhenInUseUsageDescription || '').indexOf('500m') >= 0 &&
+    String(plist.NSLocationAlwaysAndWhenInUseUsageDescription || '').indexOf('서버로 보내지 않습니다') >= 0 &&
+    String(plist.NSLocationAlwaysUsageDescription || '').indexOf('500m') >= 0);
 check('app.json: 마이크 권한 없음 (5.1.1 반려 사유 · expo-image-picker microphonePermission:false)',
   !plist.NSMicrophoneUsageDescription && plugins.indexOf('"microphonePermission":false') >= 0);
 check('app.json: 권한 문구에 Expo 기본 영문 플레이스홀더(Allow …) 없음',
   Object.keys(plist).every((k) => String(plist[k]).indexOf('Allow ') < 0),
   Object.keys(plist).filter((k) => String(plist[k]).indexOf('Allow ') >= 0).join(','));
-check('app.json: 버전 2.40.1 · 빌드 번호 올림(24) · Android versionCode 18',
-  app.version === '2.40.1' && String(app.ios.buildNumber) === '24' && app.android.versionCode === 18,
+check('app.json: 버전 2.41.0 · 빌드 번호 올림(25) · Android versionCode 19',
+  app.version === '2.41.0' && String(app.ios.buildNumber) === '25' && app.android.versionCode === 19,
   app.version + ' / ' + app.ios.buildNumber + ' / ' + app.android.versionCode);
 
 // ── 4. 로더 · AppText ───────────────────────────────────────

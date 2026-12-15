@@ -289,8 +289,8 @@ check('복구: retry 는 reloadKey 를 올려 WebView 를 다시 띄운다',
 
 // ── 4. 빌드 번호 ────────────────────────────────────────────
 const app = JSON.parse(read('app.json')).expo;
-check('빌드: ios.buildNumber = 24 · 버전 2.40.1',
-  String(app.ios.buildNumber) === '24' && app.version === '2.40.1',
+check('빌드: ios.buildNumber = 25 · 버전 2.41.0',
+  String(app.ios.buildNumber) === '25' && app.version === '2.41.0',
   app.version + ' (' + app.ios.buildNumber + ')');
 
 if (fails) {

@@ -37,7 +37,7 @@ import { profileIdentity } from '../utils/profileIdentity';
 import LayerSheet from './LayerSheet';
 import { useSheetBodyScroll } from './useSheetSwipeDismiss';
 
-export const APP_VERSION_LABEL = '릴스핀 v2.40.1';
+export const APP_VERSION_LABEL = '릴스핀 v2.41.0';
 
 /** ☰ 시트에서 열리는 서브 페이지 키 (검사·딥링크용 단일 출처) */
 export const MENU_SUB_KEYS = ['categories', 'radius', 'alerts', 'about'];
@@ -156,6 +156,9 @@ export default function MenuDrawerModal({
           radiusMeters={radiusMeters}
           notifyPermission={notifyPermission}
           onOpenRadius={() => setSub('radius')}
+          // v2.51.0 — 📍 앱을 꺼도 알림: 감시할 핀 목록 · 안내 토스트
+          pins={pins}
+          onToast={onToast}
         />
       </ScrollView>
     );

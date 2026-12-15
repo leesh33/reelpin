@@ -54,6 +54,8 @@ const STUBS = {
   // v2.40.0 빌드 21 — 네이티브 OAuth 창(expo-web-browser)은 node 에서 열 수 없어 스텁으로 바꿉니다.
   //   (무엇을 열려 했는지 · 돌아온 주소를 어떻게 세션으로 바꾸는지 검사)
   'expo-web-browser': './test/stubs/expo-web-browser.js',
+  // v2.51.0 — 공유 시트(네이티브 모듈)는 node 에서 읽을 수 없어 스텁으로 바꿉니다.
+  'expo-share-intent': './test/stubs/expo-share-intent.js',
 };
 
 /** 모든 suite 가 같은 스텁 묶음을 쓰도록 — `react-native` 만 갈아 끼웁니다. */
@@ -80,6 +82,39 @@ async function runSuite({ name, entry, out, format, alias }) {
 }
 
 let failed = 0;
+
+if (!only || only === 'shareintent') {
+  // v2.51.0 — 📲 공유 시트(인스타·유튜브·지도) → 저장 화면 바로 추출
+  failed += await runSuite({
+    name: '공유 시트 → 저장 화면 테스트',
+    entry: 'share-intent-test.mjs',
+    out: 'share-intent-test.bundle.mjs',
+    format: 'esm',
+  });
+}
+
+if (!only || only === 'stamps') {
+  // v2.51.0 — 🏅 동네 정복 스탬프 (웹·네이티브 공통)
+  failed += await runSuite({
+    name: '동네 정복 스탬프 테스트',
+    entry: 'stamps-test.mjs',
+    out: 'stamps-test.bundle.mjs',
+    format: 'esm',
+    // stamps.js 는 순수 계산이지만 areaLabel 을 거쳐 react-native 스텁이 필요 없도록 그대로 둡니다.
+    alias: aliasFor('./test/stubs/react-native.js'),
+  });
+}
+
+if (!only || only === 'nearby') {
+  // v2.51.0 — 📍 앱을 꺼도 근처 500m 알림 (반경 · 24시간 쿨다운 · 웹 폴백)
+  failed += await runSuite({
+    name: '근처 500m 백그라운드 알림 테스트',
+    entry: 'nearby-bg-test.mjs',
+    out: 'nearby-bg-test.bundle.mjs',
+    format: 'esm',
+    alias: aliasFor('./test/stubs/react-native.js'),
+  });
+}
 
 if (!only || only === 'extract') {
   // src/utils/links.js 가 react-native 를 import 하므로 node 용 최소 스텁으로 바꿔 줍니다.
