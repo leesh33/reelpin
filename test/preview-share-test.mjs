@@ -30,9 +30,12 @@ assert.deepEqual(tilesAround(NaN, 127), [], '좌표가 없으면 타일 없음')
 
 assert.match(paste, /import PlacePreviewCard from '\.\.\/components\/PlacePreviewCard'/, '미리보기 카드 배선');
 assert.match(paste, /const \[previewId, setPreviewId\] = useState\(null\)/, '미리보기 상태');
-assert.match(paste, /const pressCandidate = \(id\) => \{[\s\S]*?toggleSelected\(id\)[\s\S]*?setPreviewId/, '누르면 체크 + 미리보기');
-assert.match(paste, /onPress=\{\(\) => pressCandidate\(c\.id\)\}/, '후보 카드가 미리보기를 연다');
-assert.match(paste, /previewId === c\.id \? \([\s\S]*?<PlacePreviewCard place=\{c\}/, '누른 후보 아래에 미리보기');
+// v2.52 — 체크(저장 선택)와 미리보기(지도)는 서로 다른 탭이 움직인다.
+assert.match(paste, /const togglePreview = \(id\) => \{[\s\S]*?setPreviewId/, '행 본문 탭 = 미리보기만');
+assert.doesNotMatch(paste, /const pressCandidate\s*\(|pressCandidate\(c\.id\)/, '한 탭이 체크와 미리보기를 같이 뒤집던 헨들러는 없다');
+assert.match(paste, /onPress=\{\(\) => toggleSelected\(c\.id\)\}/, '체크박스 = 저장 선택만');
+assert.match(paste, /onPress=\{\(\) => togglePreview\(c\.id\)\}/, '후보 카드 본문이 미리보기를 연다');
+assert.match(paste, /previewOn \? \([\s\S]*?<PlacePreviewCard place=\{c\}/, '누른 후보 아래에 미리보기');
 assert.match(paste, /선택 \{selectedCandidates\.length\}곳/, '기존 선택 저장 유지');
 
 // ── 지도 공유 폴백 ───────────────────────────────────────────

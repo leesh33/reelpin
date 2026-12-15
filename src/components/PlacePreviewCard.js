@@ -110,7 +110,7 @@ export default function PlacePreviewCard({ place, onClose }) {
           </Pressable>
         ) : null}
       </View>
-      <Text style={styles.hint}>아래 체크로 저장할 곳을 고르세요 — 미리보기는 저장에 영향을 주지 않습니다.</Text>
+      <Text style={styles.hint}>저장할 곳은 왼쪽 체크박스로 고르세요 — 미리보기는 저장에 영향을 주지 않습니다.</Text>
     </View>
   );
 }

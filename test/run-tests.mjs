@@ -481,6 +481,18 @@ if (!only || only === 'preview') {
   });
 }
 
+if (!only || only === 'candtap') {
+  // v2.52 — 후보 카드: 체크박스는 저장 선택만 · 행 본문은 지도 미리보기만
+  //         (한 탭이 둘을 같이 뒤집어 "체크하면 지도가 닫히고, 풀면 지도가 열리던" 역전 수정)
+  failed += await runSuite({
+    name: 'v2.52 후보 카드 체크·미리보기 분리 테스트',
+    entry: 'cand-tap-test.mjs',
+    out: 'cand-tap-test.bundle.mjs',
+    format: 'esm',
+    alias: aliasFor('react-native.js'),
+  });
+}
+
 if (!only || only === 'build22') {
   // v2.43 · 빌드 22 — 🗺️ 지도 핀 이름표 세로 잘림(고정 폭 마커 + 가운데 anchor) ·
   //                  백그라운드 복귀 까만 화면(onContentProcessDidTerminate → retry)

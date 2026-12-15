@@ -25,6 +25,8 @@ import VisitedToggleCard from '../components/VisitedToggleCard';
 import PlacePreviewCard from '../components/PlacePreviewCard';
 // v2.33.4 — 선택한 후보 → 핀 목록(가봤어요·한줄 메모·링크까지 한 곳에서)
 import { buildResultPins } from '../utils/saveResult';
+// v2.52 — 후보 카드의 탭 하나는 상태 하나만 움직입니다 (체크 = 선택 · 행 본문 = 지도 미리보기)
+import { nextPreview, nextSelection } from '../utils/candidateTap';
 // v2.34.0 — 검색 결과 카드의 `내 위치에서 450m` 표기 (거리 계산·표기는 위치 서비스 한 곳)
 import { formatDistance } from '../services/location';
 import { DEFAULT_CATEGORIES, getCategoryColor, mapLegacyCategory } from '../utils/categories';
@@ -88,6 +90,7 @@ export default function PasteScreen({
   // v2.0 — 후보마다 체크박스. 한 곳이든 여러 곳이든 '선택한 N곳'을 한 번에 저장합니다.
   const [selectedIds, setSelectedIds] = useState([]);
   // v2.46 — 지금 펼쳐 둔 후보의 위치 미리보기 (체크와 별개)
+  // v2.52 — 이제 정말로 **별개**입니다: 체크박스는 선택만, 행 본문은 미리보기만 움직입니다.
   const [previewId, setPreviewId] = useState(null);
   // 새 검색 결과로 바뀌면 이전 후보의 미리보기는 닫습니다.
   useEffect(() => {
@@ -501,14 +504,22 @@ export default function PasteScreen({
     setCategoryTouched(true);
   };
 
+  /** 체크박스 — 저장할 곳을 고르는 일만 합니다. (지도 미리보기는 건드리지 않음) */
   const toggleSelected = (id) => {
-    setSelectedIds((cur) => (cur.indexOf(id) >= 0 ? cur.filter((x) => x !== id) : cur.concat(id)));
+    setSelectedIds((cur) => nextSelection(cur, id));
   };
 
-  /** v2.46 — 후보 카드를 누르면 체크와 함께 그 가게의 위치 미리보기를 펼칩니다. */
-  const pressCandidate = (id) => {
-    toggleSelected(id);
-    setPreviewId((cur) => (cur === id ? null : id));
+  /**
+   * v2.52 — 후보 카드의 **한 번의 탭이 두 상태를 함께 뒤집지 않게** 나눴습니다.
+   *   · 체크박스 탭 → toggleSelected  (저장할 곳만 바뀌고, 지도는 그대로)
+   *   · 행 본문 탭 → togglePreview   (그 가게 지도만 열고 닫히고, 저장 선택은 그대로)
+   *   v2.46 의 pressCandidate 는 한 탭에 둘을 같이 뒤집었습니다. 그래서 두 상태가 한 번이라도
+   *   어긋나면(전체 해제·새 결과로 미리보기만 닫힘 등) 그 뒤로는 체크할 때 지도가 닫히고
+   *   체크를 풀 때 지도가 열리는 **역전이 그대로 굳었습니다** (상훈 님 2026-12-16 제보).
+   *   이제 탭 하나는 상태 하나만 움직이므로 역전이 생길 수 없습니다. (utils/candidateTap.js)
+   */
+  const togglePreview = (id) => {
+    setPreviewId((cur) => nextPreview(cur, id));
   };
 
   const toggleAll = () => {
@@ -959,48 +970,63 @@ export default function PasteScreen({
 
             {candidates.map((c, i) => {
               const on = selectedIds.indexOf(c.id) >= 0;
+              const previewOn = previewId === c.id;
               return (
                 <React.Fragment key={c.id}>
-                <Pressable
-                  style={[styles.candCard, on && styles.candCardOn]}
-                  onPress={() => pressCandidate(c.id)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: on }}
-                  accessibilityLabel={c.name + ' 선택'}
-                  accessibilityHint="누르면 저장 선택과 함께 지도에서 위치를 보여 줍니다"
-                >
-                  <View style={[styles.checkbox, on && styles.checkboxOn]}>
-                    {on ? <Ionicons name="checkmark" size={12} color={colors.white} /> : null}
-                  </View>
-                  <View style={[styles.candTile, { backgroundColor: TILE_BG[i % TILE_BG.length] }]}>
-                    <Text style={styles.candEmoji}>{EMOJI_BY_CATEGORY[c.category] || '📍'}</Text>
-                  </View>
-                  <View style={styles.candTextWrap}>
-                    <Text style={styles.candName} numberOfLines={1}>
-                      {i + 1}. {c.name}
-                    </Text>
-                    <View style={styles.candMetaRow}>
-                      <ProviderBadges item={c} size="sm" />
-                      {/* v2.4 — 이 후보의 분류 색 (지도 핀·분류 칩과 같은 색) */}
-                      <View
-                        style={[styles.candCatDot, { backgroundColor: getCategoryColor(c.category, categories) }]}
-                      />
-                      {/* v2.34.0 — 내 위치에서 가까운 순서가 한눈에 보이게 거리 배지
-                          (좌표·위치를 모를 때는 그리지 않고 주소만 남깁니다) */}
-                      {Number.isFinite(Number(c.distanceM)) ? (
-                        <View style={styles.candDist} testID={'paste-cand-distance-' + c.id}>
-                          <Ionicons name="navigate" size={10} color={colors.brandDark} />
-                          <Text style={styles.candDistText}>{formatDistance(c.distanceM)}</Text>
-                        </View>
-                      ) : null}
-                      <Text style={styles.candAddr} numberOfLines={1}>
-                        {c.address} · {mapLegacyCategory(c.category)}
-                      </Text>
+                <View style={[styles.candCard, on && styles.candCardOn]} testID={'paste-cand-' + c.id}>
+                  {/* v2.52 — 체크박스는 저장 선택만: 지도 미리보기를 열거나 닫지 않습니다 */}
+                  <Pressable
+                    style={styles.candCheckHit}
+                    onPress={() => toggleSelected(c.id)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: on }}
+                    accessibilityLabel={c.name + (on ? ' 선택 해제' : ' 선택')}
+                    testID={'paste-cand-check-' + c.id}
+                  >
+                    <View style={[styles.checkbox, on && styles.checkboxOn]} pointerEvents="none">
+                      {on ? <Ionicons name="checkmark" size={12} color={colors.white} /> : null}
                     </View>
-                  </View>
-                </Pressable>
+                  </Pressable>
+                  {/* v2.52 — 행 본문은 그 가게의 위치 미리보기만: 저장 선택은 그대로 둡니다 */}
+                  <Pressable
+                    style={styles.candBody}
+                    onPress={() => togglePreview(c.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: previewOn }}
+                    accessibilityLabel={c.name + ' 위치 미리보기'}
+                    accessibilityHint="누르면 이 가게의 지도 위치를 보여 줍니다. 저장할 곳은 왼쪽 체크박스로 고르세요"
+                    testID={'paste-cand-body-' + c.id}
+                  >
+                    <View style={[styles.candTile, { backgroundColor: TILE_BG[i % TILE_BG.length] }]}>
+                      <Text style={styles.candEmoji}>{EMOJI_BY_CATEGORY[c.category] || '📍'}</Text>
+                    </View>
+                    <View style={styles.candTextWrap}>
+                      <Text style={styles.candName} numberOfLines={1}>
+                        {i + 1}. {c.name}
+                      </Text>
+                      <View style={styles.candMetaRow}>
+                        <ProviderBadges item={c} size="sm" />
+                        {/* v2.4 — 이 후보의 분류 색 (지도 핀·분류 칩과 같은 색) */}
+                        <View
+                          style={[styles.candCatDot, { backgroundColor: getCategoryColor(c.category, categories) }]}
+                        />
+                        {/* v2.34.0 — 내 위치에서 가까운 순서가 한눈에 보이게 거리 배지
+                            (좌표·위치를 모를 때는 그리지 않고 주소만 남깁니다) */}
+                        {Number.isFinite(Number(c.distanceM)) ? (
+                          <View style={styles.candDist} testID={'paste-cand-distance-' + c.id}>
+                            <Ionicons name="navigate" size={10} color={colors.brandDark} />
+                            <Text style={styles.candDistText}>{formatDistance(c.distanceM)}</Text>
+                          </View>
+                        ) : null}
+                        <Text style={styles.candAddr} numberOfLines={1}>
+                          {c.address} · {mapLegacyCategory(c.category)}
+                        </Text>
+                      </View>
+                    </View>
+                  </Pressable>
+                </View>
                 {/* v2.46 — 누른 후보의 위치 미리보기 (다른 후보를 누르면 그 자리로 지도가 다시 맞춰집니다) */}
-                {previewId === c.id ? (
+                {previewOn ? (
                   <PlacePreviewCard place={c} onClose={() => setPreviewId(null)} />
                 ) : null}
                 </React.Fragment>
@@ -1516,6 +1542,21 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
     padding: 10,
     marginBottom: 8,
+  },
+  // v2.52 — 체크박스 전용 터치 영역 (저장 선택만) · 엄지로도 누르기 쉽게 34×44
+  candCheckHit: {
+    minWidth: 34,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // v2.52 — 행 본문(그 가게 지도 미리보기 전용) 터치 영역
+  candBody: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 44,
   },
   selectRow: {
     flexDirection: 'row',
