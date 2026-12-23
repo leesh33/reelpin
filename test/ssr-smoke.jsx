@@ -564,8 +564,8 @@ const v2Checks = [
   ['MapScreen(v2.47): `지금 영업 중` 필터는 지도·목록이 함께 쓰는 visiblePins', mapSource2.indexOf('const visiblePins = openNowSplit ? openNowSplit.open : filtered;') > 0],
   ['MapScreen(v2.47): 영업시간 확인은 동시 3곳까지', mapSource2.indexOf('concurrency: OPEN_NOW_CHECK_CONCURRENCY') > 0],
   ['MapScreen: 공유받은 핀은 읽기 전용 시트', mapSource2.indexOf('readOnly={selectedIsShared}') > 0],
-  ['MapScreen: navigator.share 지원 시 공유 시트', mapSource2.indexOf('canNativeShare') > 0 && mapSource2.indexOf('buildShareUrl') > 0],
-  ['ProfileScreen: [내 지도 공유하기] 버튼', profileSource.indexOf('내 지도 공유하기') > 0 && profileSource.indexOf('buildShareUrl(pins)') > 0],
+  ['MapScreen: navigator.share 지원 시 공유 시트', mapSource2.indexOf('canNativeShare') > 0 && mapSource2.indexOf('resolveShareLink(pins)') > 0],
+  ['ProfileScreen: [내 지도 공유하기] 버튼', profileSource.indexOf('내 지도 공유하기') > 0 && profileSource.indexOf('resolveShareLink(pins)') > 0],
   ['App: 공유 링크(?share=) 읽어 배너로', appSource.indexOf('readShareFromLocation') > 0 && appSource.indexOf('handleAddSharedPins') > 0],
   ['App: 일괄 저장 시 이름+좌표 중복 제거', appSource.indexOf('splitNewPins') > 0 || appSource.indexOf('planPinAddition') > 0],
   // v2.8 — 추출 결과 히어로 카드: 영상 썸네일을 배경 사진으로, 없으면 분류 이모지 폴백
@@ -1784,7 +1784,7 @@ const v217Checks = [
   ['가본 곳만 보기: 켜져 있으면 토글에 가본 곳만 표시', mapSource217.indexOf('visitedOnly={visitedOnly}') > 0 && /const visitedOnly = visitFilter === VISIT_DONE/.test(mapSource217)],
   ['요약 문구: 전체 / 가본 곳만 / 미방문', toolsSummary({ filteredCount: 5, totalCount: 5 }) === '5 / 5 핀 표시 중' && toolsSummary({ filteredCount: 2, totalCount: 5, visitFilter: VISIT_DONE }) === '가본 곳만 2 / 5' && toolsSummary({ filteredCount: 3, totalCount: 5, visitFilter: '미방문' }) === '미방문 3 / 5'],
   // ⑥ 지도 공유 기능은 그대로
-  ['지도 공유: 도구 메뉴가 기존 shareMyMap 을 그대로 부름', mapSource217.indexOf('buildShareUrl(pins)') > 0 && /onShare=\{\(\) => \{[\s\S]{0,120}?shareMyMap\(\);/.test(mapSource217)],
+  ['지도 공유: 도구 메뉴가 기존 shareMyMap 을 그대로 부름', mapSource217.indexOf('resolveShareLink(pins)') > 0 && /onShare=\{\(\) => \{[\s\S]{0,120}?shareMyMap\(\);/.test(mapSource217)],
   ['지도 공유: 메뉴를 닫고 공유 시트/클립보드로', /onShare=\{\(\) => \{\s*\n\s*setToolsOpen\(false\);\s*\n\s*shareMyMap\(\);/.test(mapSource217)],
   // ⑦ 상태·버전
   ['지도: 도구 펼친 상태는 기본적으로 접힘', /const \[toolsOpen, setToolsOpen\] = useState\(false\)/.test(mapSource217)],

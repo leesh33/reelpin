@@ -24,7 +24,21 @@ export const SHARE_PARAM = 'share';
 /** 링크가 너무 길어지지 않게 담는 핀 수 상한 */
 export const SHARE_MAX_PINS = 100;
 /** 필드 상한 — 비정상적으로 긴 값이 링크를 망가뜨리지 않게 */
-export const SHARE_FIELD_MAX = { name: 60, area: 30, category: 20, placeUrl: 300, phone: 24, address: 120, memo: 60 };
+export const SHARE_FIELD_MAX = { name: 60, area: 30, category: 20, placeUrl: 300, placeUrlLabel: 20, phone: 24, address: 120, memo: 60, visitedAt: 32 };
+
+// ── v2.54 짧은 공유 링크 `?s=<12자>` ───────────────────────────
+//   (서버 `reelpin_share_map` RPC 가 저장하고 `reelpin_shared_map` 이 돌려주는 스냅샷)
+//   링크: https://reelpin.vercel.app/?s=<id>  → 30 + 12 = **42자** (기존 r2- 링크는 14,508자)
+/** 짧은 공유 링크의 쿼리 파라미터 이름 */
+export const SHORT_SHARE_PARAM = 's';
+/** 서버가 만드는 짧은 id 길이 (base62 12자) — 링크 총 42자 */
+export const SHORT_SHARE_ID_LENGTH = 12;
+/** 짧은 링크로 담는 장소 수 상한 — DB `reelpin_shared_maps` 제약과 같은 500곳 */
+export const SHORT_SHARE_MAX_PINS = 500;
+/** 서버 id 모양 검사 (SQL `reelpin_shared_map` 의 검사식과 같음) */
+export const SHORT_SHARE_ID_PATTERN = /^[A-Za-z0-9]{8,32}$/;
+/** 없는 id · 만료된 id · 잘못된 id 의 안내 문구 */
+export const SHORT_SHARE_NOT_FOUND_MESSAGE = '공유 링크를 찾을 수 없어요 · 만료되었거나 잘못된 링크예요.';
 
 /**
  * v2.44 — 첫 실행 **예시 핀**(`seed-…`)은 내 핀이 아니므로 공유 링크·문구·동네 판정에서 뺍니다.
@@ -447,15 +461,147 @@ export function readShareFromLocationDetailed() {
 }
 
 /**
- * 공유를 마친 뒤 주소창에서 `share` 파라미터만 지웁니다. (새로고침해도 배너가 다시 뜨지 않게)
+ * v2.54 — 짧은 공유 링크 만들기 — `https://<origin>/?s=<id>` (약 42자)
+ * @param {string} id
+ * @param {{origin?:string}} [options]
+ */
+export function buildShortShareUrl(id, options = {}) {
+  const origin = String(options.origin || currentOrigin()).replace(/\/+$/, '');
+  return origin + '/?' + SHORT_SHARE_PARAM + '=' + encodeURIComponent(String(id == null ? '' : id).trim());
+}
+
+/**
+ * v2.54 — `?s=<id>` · `#s=<id>` 주소/문자열에서 짧은 공유 id 를 읽습니다.
+ * **파라미터가 있으면** 그 값을(모양이 틀려도) 돌려주고, 없으면 '' 입니다.
+ * (모양 검사는 서버를 부르기 전에 `SHORT_SHARE_ID_PATTERN` 으로 합니다)
+ * @param {string} searchOrUrl
+ * @returns {string}
+ */
+export function parseShortShareFromUrl(searchOrUrl) {
+  const text = String(searchOrUrl || '');
+  if (!text) return '';
+  const m = text.match(new RegExp('[?&#]' + SHORT_SHARE_PARAM + '=([^&#]*)'));
+  if (!m) return '';
+  let value = m[1];
+  try {
+    value = decodeURIComponent(value);
+  } catch (e) {
+    /* 이미 풀린 값 */
+  }
+  return String(value || '').trim();
+}
+
+/** v2.54 — 브라우저 주소창에서 짧은 공유 id 읽기 (SSR·네이티브에서는 '') */
+export function readShortShareIdFromLocation() {
+  try {
+    if (typeof window === 'undefined' || !window.location) return '';
+    return parseShortShareFromUrl(String(window.location.search || '') + String(window.location.hash || ''));
+  } catch (e) {
+    return '';
+  }
+}
+
+/**
+ * v2.54 — 내 핀 → 서버(`reelpin_share_map`)에 보낼 장소 배열.
+ *   · **허용 필드만** 담습니다: name · category · area · lat · lng · placeUrl · placeUrlLabel ·
+ *     naverPlaceId · phone · address · visited · visitedAt · memo (SQL 화이트리스트와 같음)
+ *   · 좌표가 없는 핀은 지도에 못 올리므로 뺍니다 (기존 링크 인코더와 같은 규칙).
+ *   · 최대 500곳.
+ */
+export function encodeSharedPlaces(pins, options = {}) {
+  const cap = Number(options.max) > 0 ? Math.min(Number(options.max), SHORT_SHARE_MAX_PINS) : SHORT_SHARE_MAX_PINS;
+  const list = realPins(pins).slice(0, cap);
+  const out = [];
+  list.forEach((pin) => {
+    const name = clampText(pin.name, SHARE_FIELD_MAX.name);
+    if (!name) return;
+    if (pin.lat === null || pin.lat === '' || pin.lng === null || pin.lng === '') return;
+    const lat = Number(pin.lat);
+    const lng = Number(pin.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+    out.push({
+      name,
+      category: clampText(pin.category, SHARE_FIELD_MAX.category),
+      area: clampText(pin.area, SHARE_FIELD_MAX.area),
+      lat,
+      lng,
+      placeUrl: clampText(pin.placeUrl, SHARE_FIELD_MAX.placeUrl),
+      placeUrlLabel: clampText(pin.placeUrlLabel, SHARE_FIELD_MAX.placeUrlLabel),
+      naverPlaceId: String(pin.naverPlaceId == null ? '' : pin.naverPlaceId).replace(/\D/g, '').slice(0, 20),
+      phone: clampText(pin.phone, SHARE_FIELD_MAX.phone),
+      address: clampText(pin.address, SHARE_FIELD_MAX.address),
+      visited: pin.visited === true,
+      visitedAt: clampText(pin.visitedAt, SHARE_FIELD_MAX.visitedAt),
+      memo: clampText(pin.memo, SHARE_FIELD_MAX.memo),
+    });
+  });
+  return out;
+}
+
+/**
+ * v2.54 — 서버(`reelpin_shared_map`)가 돌려준 places 배열 → 화면이 쓰는 공유 핀.
+ *   기존 `?share=r2-` 링크의 `decodePinTuple` 과 **같은 모양**이라 미리보기·칩 카운트·목록·
+ *   `내 지도에 모두 추가` 가 그대로 동작합니다.
+ */
+export function pinsFromSharedPlaces(places) {
+  const list = Array.isArray(places) ? places : [];
+  const pins = [];
+  list.forEach((item) => {
+    if (!item || typeof item !== 'object') return;
+    const name = clampText(item.name, SHARE_FIELD_MAX.name);
+    if (!name) return;
+    if (item.lat === null || item.lat === '' || item.lat === undefined) return;
+    if (item.lng === null || item.lng === '' || item.lng === undefined) return;
+    const lat = Number(item.lat);
+    const lng = Number(item.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+    pins.push({
+      id: 'share-' + pins.length,
+      name,
+      category: clampText(item.category, SHARE_FIELD_MAX.category) || '맛집',
+      area: clampText(item.area, SHARE_FIELD_MAX.area),
+      lat,
+      lng,
+      placeUrl: clampText(item.placeUrl, SHARE_FIELD_MAX.placeUrl),
+      placeUrlLabel: clampText(item.placeUrlLabel, SHARE_FIELD_MAX.placeUrlLabel),
+      naverPlaceId: String(item.naverPlaceId == null ? '' : item.naverPlaceId).replace(/\D/g, ''),
+      phone: clampText(item.phone, SHARE_FIELD_MAX.phone),
+      address: clampText(item.address, SHARE_FIELD_MAX.address) || '주소 미확인',
+      menuTags: [],
+      providers: [],
+      platform: 'share',
+      sourceUrl: '',
+      note: '공유받은 맛집 지도',
+      visited: item.visited === true,
+      visitedAt: '',
+      memo: clampText(item.memo, SHARE_FIELD_MAX.memo),
+      shared: true,
+    });
+  });
+  return pins;
+}
+
+/**
+ * 공유를 마친 뒤 주소창에서 `share`·`s` 파라미터만 지웁니다. (새로고침해도 배너가 다시 뜨지 않게)
+ * v2.54 — 짧은 공유 링크(`?s=`)도 함께 지웁니다.
  * @returns {boolean} 주소를 바꿨는지
  */
 export function clearShareFromLocation() {
   try {
     if (typeof window === 'undefined' || !window.history || !window.location) return false;
     const url = new URL(window.location.href);
-    if (!url.searchParams.has(SHARE_PARAM)) return false;
-    url.searchParams.delete(SHARE_PARAM);
+    let changed = false;
+    if (url.searchParams.has(SHARE_PARAM)) {
+      url.searchParams.delete(SHARE_PARAM);
+      changed = true;
+    }
+    if (url.searchParams.has(SHORT_SHARE_PARAM)) {
+      url.searchParams.delete(SHORT_SHARE_PARAM);
+      changed = true;
+    }
+    if (!changed) return false;
     window.history.replaceState(null, '', url.pathname + (url.search || '') + url.hash);
     return true;
   } catch (e) {

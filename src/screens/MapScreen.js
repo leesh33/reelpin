@@ -90,7 +90,9 @@ import {
 import { colors, cardShadow, mapControls, radius, typography } from '../theme';
 // v2.42 — 앱이 화면 끝(홈 인디케이터)까지 그리므로, 바닥에 붙는 지도 버튼은 이만큼 올립니다.
 import { useBottomLift } from '../utils/safeArea';
-import { buildShareUrl, canNativeShare, nativeShare, shareMessage, shareUrlLengthWarning } from '../utils/shareMap';
+import { canNativeShare, nativeShare, shareMessage, shareUrlLengthWarning } from '../utils/shareMap';
+// v2.54 — 🔗 짧은 공유 링크 (?s=<id>, 약 42자) 우선 · 실패하면 기존 ?share=r2- 로 조용히 대체
+import { resolveShareLink } from '../services/sharedMaps';
 // v2.48 — 동선 코스의 각 장소를 네이버 지도에서 열기 (기존 openMap = 앱 딥링크 → 웹 폴백)
 import { openMap } from '../utils/links';
 import {
@@ -1094,9 +1096,10 @@ export default function MapScreen({
       showToast('공유할 핀이 아직 없어요');
       return;
     }
-    const url = buildShareUrl(pins);
+    const link = await resolveShareLink(pins);
+    const url = link.url;
     const text = shareMessage(pins);
-    const lengthNote = shareUrlLengthWarning(url);
+    const lengthNote = shareUrlLengthWarning(url) || link.lengthNote || '';
     if (canNativeShare()) {
       const result = await nativeShare(url, { title: text, text });
       if (result.shared) {

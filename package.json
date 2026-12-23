@@ -52,6 +52,7 @@
     "test:boards": "node test/run-tests.mjs boards",
     "test:candtap": "node test/run-tests.mjs candtap",
     "test:sharefix": "node test/run-tests.mjs sharefix",
+    "test:shortshare": "node test/run-tests.mjs shortshare",
     "postinstall": "node scripts/patch-expo-modules-core.js && node scripts/patch-xcode-share-extension.js"
   },
   "dependencies": {

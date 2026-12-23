@@ -26,6 +26,8 @@
  *   npm run test:opennow   … 🟢 지도 상단 `지금 영업 중` 1초 필터 테스트만 (v2.47)
  *   npm run test:route     … 🧭 동선 짜기(2~5곳 최적 순서·구간 거리·코스 복사·지도 번호/선) 테스트만 (v2.48)
  *   npm run test:boards    … 🤝 공동 컬렉션(보드) · 🗳️ 맛집 투표(코드·순위·서버 병합·SQL) 테스트만 (v2.50)
+ *   npm run test:sharefix  … v2.53 공유 링크 잘림 감지·안내 · 공유받은 지도 미리보기 수정 테스트만
+ *   npm run test:shortshare … 🔗 짧은 공유 링크(?s=<id>, 42자) : 생성·읽기·실패 시 r2- 폴백·SQL·배선 테스트만 (v2.54)
  */
 import { build } from 'esbuild';
 import { spawnSync } from 'node:child_process';
@@ -500,6 +502,18 @@ if (!only || only === 'sharefix') {
     name: 'v2.53 공유 링크 잘림·미리보기 수정 테스트',
     entry: 'share-fix-test.mjs',
     out: 'share-fix-test.bundle.mjs',
+    format: 'esm',
+    alias: aliasFor('react-native.js'),
+  });
+}
+
+if (!only || only === 'shortshare') {
+  // v2.54 — 🔗 짧은 공유 링크 `?s=<id>` (42자): 허용 필드만 보내기 · RPC 성공/실패/시간 초과 ·
+  //         실패하면 기존 `?share=r2-` 로 조용히 대체 · 서버 없음/만료 안내 · SQL(RLS·권한)·화면 배선
+  failed += await runSuite({
+    name: 'v2.54 짧은 공유 링크(?s=) 테스트',
+    entry: 'short-share-test.mjs',
+    out: 'short-share-test.bundle.mjs',
     format: 'esm',
     alias: aliasFor('react-native.js'),
   });

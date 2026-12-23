@@ -80,7 +80,18 @@ import {
   setCategoryColor,
   suggestCategoryColor,
 } from './src/utils/categories';
-import { clearShareFromLocation, readShareFromLocationDetailed, buildShareUrl, canNativeShare, nativeShare, shareMessage } from './src/utils/shareMap';
+import {
+  clearShareFromLocation,
+  readShareFromLocationDetailed,
+  readShortShareIdFromLocation,
+  buildShareUrl,
+  canNativeShare,
+  nativeShare,
+  shareMessage,
+  SHORT_SHARE_NOT_FOUND_MESSAGE,
+} from './src/utils/shareMap';
+// v2.54 — 🔗 짧은 공유 링크 (?s=<id>, 약 42자) · 실패하면 기존 ?share=r2- 로 조용히 대체
+import { fetchSharedMap, resolveShareLink } from './src/services/sharedMaps';
 // v2.51.0 — 📲 공유 시트(인스타·유튜브·지도) → 저장 화면 바로 추출
 import {
   asksForPasteTab,
@@ -446,6 +457,33 @@ function AppShell() {
     } else if (shared.status === 'invalid') {
       setShareNotice('공유 링크가 잘렸거나 손상됐어요 · 링크 전체를 다시 받아 주세요.');
     }
+  }, [ready]);
+
+  // v2.54 — 🔗 주소창에 짧은 공유 링크 `?s=<id>` 가 있으면 서버(`reelpin_shared_map`)에서
+  //          장소를 받아 같은 공유 미리보기(칩 카운트·목록·지도 맞춤·내 지도에 모두 추가)로 띄웁니다.
+  //          · 기존 `?share=r2-` 가 함께 있으면 그쪽을 우선합니다(하위 호환).
+  //          · 없는 id·만료된 id·잘못된 id·서버 미준비 → 명확한 안내 배너.
+  useEffect(() => {
+    if (!ready) return undefined;
+    const shortId = readShortShareIdFromLocation();
+    if (!shortId) return undefined;
+    if (readShareFromLocationDetailed().status !== 'none') return undefined;
+    let alive = true;
+    (async () => {
+      await loadSupabaseConfig();
+      const res = await fetchSharedMap(shortId);
+      if (!alive) return;
+      if (res.ok && res.pins.length) {
+        setSharedPins(res.pins);
+        setShareNotice('');
+      } else {
+        setSharedPins([]);
+        setShareNotice((res && res.message) || SHORT_SHARE_NOT_FOUND_MESSAGE);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
   }, [ready]);
 
   /** v2.31 — 운영자 배너·기획전 불러오기 (설정 전·오프라인이면 조용히 빈 목록) */
@@ -1999,25 +2037,28 @@ function AppShell() {
   }, []);
 
   /** ☰ 메뉴의 [내 지도 공유] — 시트 안 통합 계정 카드 바로 아래 공유 카드가 부릅니다. */
+  // v2.54 — 먼저 짧은 링크(`?s=<id>`, 약 42자)를 만들고, 실패하면 기존 `?share=r2-` 로 조용히 대체합니다.
   const shareMyMapFromMenu = useCallback(async () => {
     setMenuOpen(false);
     if (!pins.length) {
       showToast('공유할 핀이 아직 없어요');
       return;
     }
-    const url = buildShareUrl(pins);
+    const link = await resolveShareLink(pins);
+    const url = link.url;
     const text = shareMessage(pins);
+    const lengthNote = link.lengthNote || '';
     if (canNativeShare()) {
       const result = await nativeShare(url, { title: text, text });
       if (result.shared) {
-        showToast('공유 시트를 열었어요');
+        showToast(lengthNote ? '공유 시트를 열었어요 · ' + lengthNote : '공유 시트를 열었어요');
         return;
       }
       if (result.cancelled) return;
     }
     try {
       await Clipboard.setStringAsync(url);
-      showToast('내 지도 공유 링크를 복사했어요');
+      showToast(lengthNote ? '내 지도 공유 링크를 복사했어요 · ' + lengthNote : '내 지도 공유 링크를 복사했어요');
     } catch (e) {
       showToast('링크 복사에 실패했어요. 다시 시도해 주세요');
     }

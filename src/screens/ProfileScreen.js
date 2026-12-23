@@ -3,7 +3,9 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View } 
 import { AppText as Text, AppTextInput as TextInput } from '../components/AppText';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
-import { buildShareUrl, canNativeShare, nativeShare, shareMessage, shareUrlLengthWarning } from '../utils/shareMap';
+import { canNativeShare, nativeShare, shareMessage, shareUrlLengthWarning } from '../utils/shareMap';
+// v2.54 — 🔗 짧은 공유 링크 (?s=<id>, 약 42자) 우선 · 실패하면 기존 ?share=r2- 로 조용히 대체
+import { resolveShareLink } from '../services/sharedMaps';
 import { OAUTH_PENDING_MESSAGE, OAUTH_PROVIDERS, oauthProviderReady } from '../services/cloudSync';
 import { SUPABASE_SETUP_HINT } from '../services/supabase';
 // v2.20.1 — 로그아웃 상태의 상단 카드는 `게스트` (예전 기본 이름 '이상훈' 대신)
@@ -997,10 +999,11 @@ export default function ProfileScreen({
       onShareMap();
       return;
     }
-    // v2.0 — 핀을 압축·Base64URL 로 담은 `?share=` 링크 (서버 DB 없이 동작)
-    const url = buildShareUrl(pins);
+    // v2.54 — 먼저 짧은 공유 링크(`?s=<id>`)를 만들고, 실패하면 기존 `?share=` 링크로 조용히 대체합니다.
+    const link = await resolveShareLink(pins);
+    const url = link.url;
     const text = shareMessage(pins);
-    const lengthNote = shareUrlLengthWarning(url);
+    const lengthNote = shareUrlLengthWarning(url) || link.lengthNote || '';
     if (canNativeShare()) {
       const result = await nativeShare(url, { title: text, text });
       if (result.shared) {
