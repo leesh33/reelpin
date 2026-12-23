@@ -3,7 +3,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View } 
 import { AppText as Text, AppTextInput as TextInput } from '../components/AppText';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
-import { buildShareUrl, canNativeShare, nativeShare, shareMessage } from '../utils/shareMap';
+import { buildShareUrl, canNativeShare, nativeShare, shareMessage, shareUrlLengthWarning } from '../utils/shareMap';
 import { OAUTH_PENDING_MESSAGE, OAUTH_PROVIDERS, oauthProviderReady } from '../services/cloudSync';
 import { SUPABASE_SETUP_HINT } from '../services/supabase';
 // v2.20.1 — 로그아웃 상태의 상단 카드는 `게스트` (예전 기본 이름 '이상훈' 대신)
@@ -1000,10 +1000,11 @@ export default function ProfileScreen({
     // v2.0 — 핀을 압축·Base64URL 로 담은 `?share=` 링크 (서버 DB 없이 동작)
     const url = buildShareUrl(pins);
     const text = shareMessage(pins);
+    const lengthNote = shareUrlLengthWarning(url);
     if (canNativeShare()) {
       const result = await nativeShare(url, { title: text, text });
       if (result.shared) {
-        onToast('공유 시트를 열었어요');
+        onToast(lengthNote ? '공유 시트를 열었어요 · ' + lengthNote : '공유 시트를 열었어요');
         return;
       }
       if (result.cancelled) return;
@@ -1012,7 +1013,7 @@ export default function ProfileScreen({
       await Clipboard.setStringAsync(url);
       setCopied(true);
       setTimeout(() => setCopied(false), 2200);
-      onToast('내 지도 공유 링크를 복사했어요 · ' + text);
+      onToast(lengthNote ? '내 지도 공유 링크를 복사했어요 · ' + lengthNote : '내 지도 공유 링크를 복사했어요 · ' + text);
     } catch (e) {
       onToast('복사에 실패했어요. 다시 시도해 주세요');
     }

@@ -345,6 +345,9 @@ const contentCases = [
   ['InAppPlaceModal.web: 새 창 버튼 반투명 다크 필', <InAppPlaceModalWeb pin={SEARCH_PIN} onClose={noop} onToast={noop} />, ['background-color:rgba(255,255,255,0.14)']],
   // v2.0
   ['MapScreen: 공유받은 지도 배너 + 모두 추가', <MapScreen pins={[]} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} sharedPins={SHARED_PINS} onAddSharedPins={noop} onDismissShared={noop} />, ['공유받은 맛집 지도 (2곳)', '내 지도에 모두 추가', '지도에 미리보기로 띄웠어요']],
+  // v2.53 — 공유받은 지도 미리보기 핀도 핀 표시 요약에 세고, 잘린 링크는 경고 배너를 띄웁니다
+  ['MapScreen(v2.53): 공유받은 지도도 `2 / 2 핀 표시 중`', <MapScreen pins={[]} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} sharedPins={SHARED_PINS} onAddSharedPins={noop} onDismissShared={noop} />, ['2 / 2 핀 표시 중']],
+  ['MapScreen(v2.53): 잘린 공유 링크 경고 배너', <MapScreen pins={[]} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} sharedPins={SHARED_PINS} sharedNotice="공유 링크가 중간에 잘렸어요 · 2곳만 열렸어요." onAddSharedPins={noop} onDismissShared={noop} />, ['공유 링크가 중간에 잘렸어요']],
   ['MapScreen(v2.17): 왼쪽 하단 지도 도구 버튼', <MapScreen pins={FIXTURE_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />, ['지도 도구 펼치기', '4 / 4 핀 표시 중']],
   // v2.1.3 — 위치를 아직 모를 때의 정직한 안내 배너 (가짜 '뚝섬' 문구 금지)
   // v2.17 — 위치를 모를 때의 안내 배너는 지도를 가리지 않게 **없어지고**, 상단은 분류 칩 한 줄만 남습니다.
@@ -549,7 +552,14 @@ const v2Checks = [
   ['PasteScreen: 선택 개수 표시', pasteSource.indexOf('선택 {selectedCandidates.length}곳') > 0],
   ['PasteScreen: 일괄 저장은 onSavedMany 로', pasteSource.indexOf('onSavedMany') > 0],
   ['PasteScreen: 못 찾은 항목 안내', pasteSource.indexOf('못 찾은 항목') > 0],
-  ['MapScreen: 공유받은 지도를 지도에 합쳐 그림', mapSource2.indexOf('previewPins.concat(visiblePins)') > 0],
+  // v2.53 — 공유받은 지도 미리보기 핀을 sourcePins 로 합쳐 필터·목록·칩 카운트에도 쓰고,
+  //   지도(mapPins)는 visiblePins(= sourcePins 에서 걸러진 것) 하나만 그립니다(중복 없음).
+  [
+    'MapScreen: 공유받은 지도를 지도·목록에 합쳐 그림',
+    mapSource2.indexOf('previewPins.concat(own)') > 0 &&
+      mapSource2.indexOf('const base = visiblePins;') > 0 &&
+      mapSource2.indexOf('previewPins.concat(visiblePins)') < 0,
+  ],
   // v2.47 — 🟢 지도 상단 `지금 영업 중` 1초 필터 (영업 중만 · 모르는 핀은 3곳씩 확인)
   ['MapScreen(v2.47): `지금 영업 중` 필터는 지도·목록이 함께 쓰는 visiblePins', mapSource2.indexOf('const visiblePins = openNowSplit ? openNowSplit.open : filtered;') > 0],
   ['MapScreen(v2.47): 영업시간 확인은 동시 3곳까지', mapSource2.indexOf('concurrency: OPEN_NOW_CHECK_CONCURRENCY') > 0],

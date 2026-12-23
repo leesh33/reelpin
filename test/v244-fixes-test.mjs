@@ -82,7 +82,8 @@ const mapSource = read('src/screens/MapScreen.js');
 check(
   '지도: 감시·토스트·파란 원이 radiusMeters prop 을 쓴다',
   mapSource.indexOf('radiusMeters = NEARBY_RADIUS_M') > 0 &&
-    mapSource.indexOf('findNearbyPins(pins, myCoords, alertRadius)') > 0 &&
+    // v2.53 — 공유받은 지도 미리보기 핀도 주변 목록에 들어가도록 sourcePins 를 씁니다
+    mapSource.indexOf('findNearbyPins(sourcePins, myCoords, alertRadius)') > 0 &&
     mapSource.indexOf('findNearbyPins(pinsRef.current, position, alertRadius)') > 0 &&
     mapSource.indexOf('showNearbyNotification(fresh.pin, fresh.distanceMeters, alertRadius)') > 0 &&
     mapSource.indexOf('radiusMeters={alertRadius}') > 0

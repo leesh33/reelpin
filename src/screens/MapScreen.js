@@ -90,7 +90,7 @@ import {
 import { colors, cardShadow, mapControls, radius, typography } from '../theme';
 // v2.42 — 앱이 화면 끝(홈 인디케이터)까지 그리므로, 바닥에 붙는 지도 버튼은 이만큼 올립니다.
 import { useBottomLift } from '../utils/safeArea';
-import { buildShareUrl, canNativeShare, nativeShare, shareMessage } from '../utils/shareMap';
+import { buildShareUrl, canNativeShare, nativeShare, shareMessage, shareUrlLengthWarning } from '../utils/shareMap';
 // v2.48 — 동선 코스의 각 장소를 네이버 지도에서 열기 (기존 openMap = 앱 딥링크 → 웹 폴백)
 import { openMap } from '../utils/links';
 import {
@@ -132,6 +132,8 @@ export default function MapScreen({
   onSavePinHours,
   onToast,
   sharedPins = [],
+  // v2.53 — 공유 링크가 잘렸거나 손상됐을 때의 안내 문구 (빈 문자열이면 없음)
+  sharedNotice = '',
   onAddSharedPins,
   onDismissShared,
   header,
@@ -420,11 +422,18 @@ export default function MapScreen({
   //분류 필터 **AND** 검색어 — 지도에 꽂히는 핀과 목록이 같은 목록을 씁니다.
   // v2.10 — 그 위에 ✅ 방문 상태까지 AND. 칩 숫자는 방문 필터를 빼고 세야 맞습니다.
   // v2.19 — 컬렉션을 보고 있으면 그 컬렉션에 담긴 핀만 남깁니다(상단 📂칩).
+  // v2.53 — 공유받은 지도 미리보기 핀도 **보이는 핀**에 포함합니다.
+  //   (예전에는 지도에만 얹어서 칩 개수·목록·`N / N 핀 표시 중` 요약이 0으로 보였습니다)
+  const previewPins = useMemo(() => (Array.isArray(sharedPins) ? sharedPins.filter(Boolean) : []), [sharedPins]);
+  const sourcePins = useMemo(() => {
+    const own = Array.isArray(pins) ? pins : [];
+    return previewPins.length ? previewPins.concat(own) : own;
+  }, [previewPins, pins]);
   const baseFiltered = useMemo(() => {
-    const list = filterAndSearchPins(pins, { filter, query });
+    const list = filterAndSearchPins(sourcePins, { filter, query });
     if (!collectionActive) return list;
     return list.filter((p) => p && collectionIdSet.has(String(p.id)));
-  }, [pins, filter, query, collectionActive, collectionIdSet]);
+  }, [sourcePins, filter, query, collectionActive, collectionIdSet]);
   const visitCounts = useMemo(() => countByVisit(baseFiltered), [baseFiltered]);
   const filtered = useMemo(() => filterByVisit(baseFiltered, visitFilter), [baseFiltered, visitFilter]);
   // v2.47 — `지금 영업 중` 필터: 영업 중(`open`)인 핀만 남깁니다(다른 필터와 AND).
@@ -439,17 +448,16 @@ export default function MapScreen({
   const openNowCount = openNowSplit ? openNowSplit.open.length : 0;
   const openNowKnown = openNowSplit ? openNowSplit.open.length + openNowSplit.closed.length : 0;
   // v2.0 — 공유받은 지도는 '미리보기'로 지도에 함께 띄우고, 상세 시트는 읽기 전용으로 엽니다.
-  const previewPins = useMemo(() => (Array.isArray(sharedPins) ? sharedPins.filter(Boolean) : []), [sharedPins]);
+  // v2.53 — previewPins 가 이미 visiblePins(sourcePins) 안에 들어 있습니다(위).
   // v2.25.0 — 상세 시트의 [🗺️ 지도에서 보기]로 연 핀이 분류·검색·방문·컬렉션 필터에 가려져 있으면
   //   필터를 풀지 않고 **이 핀만** 지도에 함께 꿴습니다. (아래 mapPins)
   const [revealPinId, setRevealPinId] = useState(null);
   const revealPin = useMemo(() => {
     if (!revealPinId) return null;
-    const all = previewPins.concat(Array.isArray(pins) ? pins : []);
-    return all.find((p) => p && String(p.id) === String(revealPinId)) || null;
-  }, [revealPinId, pins, previewPins]);
+    return sourcePins.find((p) => p && String(p.id) === String(revealPinId)) || null;
+  }, [revealPinId, sourcePins]);
   const mapPins = useMemo(() => {
-    const base = previewPins.length ? previewPins.concat(visiblePins) : visiblePins;
+    const base = visiblePins;
     const list = !revealPin
       ? base
       : base.some((p) => p && String(p.id) === String(revealPin.id))
@@ -462,13 +470,38 @@ export default function MapScreen({
       const number = routeIndexById.get(String(pin.id));
       return number ? { ...pin, routeIndex: number } : { ...pin, dim: true };
     });
-  }, [previewPins, visiblePins, revealPin, routeMode, routeIndexById]);
+  }, [visiblePins, revealPin, routeMode, routeIndexById]);
   // 필터를 바꾸면 "이 핀만 보여 주기"도 끝냅니다 — 다음부터는 그 필터의 규칙을 그대로 따릅니다.
   useEffect(() => {
     setRevealPinId(null);
   }, [filter, query, visitFilter, collectionActive, openOnly]);
 
-  const counts = useMemo(() => countByCategory(pins, categories), [pins, categories]);
+  // v2.53 — 공유 링크로 들어오면 지도를 **공유받은 핀 전체**가 한눈에 들어오게 맞춥니다.
+  //   (예전에는 내 위치 기준으로만 열려 전국에 흩어진 공유 핀 대부분이 화면 밖이었습니다)
+  const sharedFitRef = useRef('');
+  const previewPinsRef = useRef(previewPins);
+  useEffect(() => {
+    previewPinsRef.current = previewPins;
+  }, [previewPins]);
+  useEffect(() => {
+    const key = previewPins.length
+      ? previewPins.length + ':' + String(previewPins[0].id) + ':' + String(previewPins[previewPins.length - 1].id)
+      : '';
+    if (sharedFitRef.current === key) return;
+    sharedFitRef.current = key;
+    if (!previewPins.length) return;
+    const coords = mapCoordsOf(previewPins);
+    if (coords.length >= 2) {
+      setFit(coords);
+      setFitKey((k) => k + 1);
+      setNearbyOpen(false);
+    } else if (coords.length === 1) {
+      setFocus({ lat: coords[0].lat, lng: coords[0].lng });
+      setFocusKey((k) => k + 1);
+    }
+  }, [previewPins]);
+
+  const counts = useMemo(() => countByCategory(sourcePins, categories), [sourcePins, categories]);
 
   const selectedPin = useMemo(
     () => pins.find((p) => p.id === selectedPinId) || previewPins.find((p) => p.id === selectedPinId) || null,
@@ -480,18 +513,18 @@ export default function MapScreen({
   );
 
   // 내 위치로부터의 실제 거리 (핀 id → m)
-  const distanceById = useMemo(() => distanceMap(pins, myCoords), [pins, myCoords]);
+  const distanceById = useMemo(() => distanceMap(sourcePins, myCoords), [sourcePins, myCoords]);
 
   // 내가 고른 반경 안의 핀 (가까운 순)
   const alertRadius = radiusMeters > 0 ? radiusMeters : NEARBY_RADIUS_M;
   const alertRadiusLabel = radiusLabel(alertRadius);
   const nearby = useMemo(
-    () => (myCoords ? findNearbyPins(pins, myCoords, alertRadius) : []),
-    [pins, myCoords, alertRadius]
+    () => (myCoords ? findNearbyPins(sourcePins, myCoords, alertRadius) : []),
+    [sourcePins, myCoords, alertRadius]
   );
 
   // 반경 밖이어도 가장 가까운 저장 장소
-  const closest = useMemo(() => (myCoords ? nearestPin(pins, myCoords) : null), [pins, myCoords]);
+  const closest = useMemo(() => (myCoords ? nearestPin(sourcePins, myCoords) : null), [sourcePins, myCoords]);
 
   const applyPosition = useCallback((position, options = {}) => {
     const fly = options.fly !== false;
@@ -514,7 +547,9 @@ export default function MapScreen({
       if (!silent) setLocationError('');
       try {
         const position = await requestCurrentPosition();
-        applyPosition(position);
+        // v2.53 — 공유받은 지도를 보는 중에는 이 자동 위치 확인이 지도를 내 위치로 띄우지 않습니다.
+        //   (공유 핀 전체에 맞춘 화면을 그대로 두기 위해 — 버튼을 직접 누르면 그대로 이동합니다)
+        applyPosition(position, { fly: !(silent && previewPinsRef.current.length > 0) });
         // 한 번 허용된 브라우저는 다음 방문·새로고침에서 바로 위치를 잡을 수 있게 기록
         writeLocationGrantedFlag(true);
         if (announce) {
@@ -673,14 +708,14 @@ export default function MapScreen({
   }, [query]);
 
   useEffect(() => {
-    const matches = searchMatches(pins, { filter, query: navQuery, visit: visitFilter });
+    const matches = searchMatches(sourcePins, { filter, query: navQuery, visit: visitFilter });
     const plan = planSearchNavigation({
       query: navQuery,
       matches,
       view: viewRef.current,
       viewBefore: viewBeforeRef.current,
       myCoords: myCoordsRef.current,
-      pins,
+      pins: sourcePins,
       wasActive: searchActiveRef.current,
     });
     // 같은 결과로 지도를 두 번 옮기지 않습니다 (지도를 손으로 옮긴 뒤에도 그대로).
@@ -710,7 +745,7 @@ export default function MapScreen({
         if (plan.mode !== 'empty') showToast(action.message);
       }
     });
-  }, [navQuery, filter, pins, visitFilter, showToast]);
+  }, [navQuery, filter, sourcePins, visitFilter, showToast]);
 
   const focusOnPin = useCallback(
     (pin) => {
@@ -1061,17 +1096,18 @@ export default function MapScreen({
     }
     const url = buildShareUrl(pins);
     const text = shareMessage(pins);
+    const lengthNote = shareUrlLengthWarning(url);
     if (canNativeShare()) {
       const result = await nativeShare(url, { title: text, text });
       if (result.shared) {
-        showToast('공유 시트를 열었어요');
+        showToast(lengthNote ? '공유 시트를 열었어요 · ' + lengthNote : '공유 시트를 열었어요');
         return;
       }
       if (result.cancelled) return;
     }
     try {
       await Clipboard.setStringAsync(url);
-      showToast('내 지도 공유 링크를 복사했어요');
+      showToast(lengthNote ? '내 지도 공유 링크를 복사했어요 · ' + lengthNote : '내 지도 공유 링크를 복사했어요');
     } catch (e) {
       showToast('링크 복사에 실패했어요. 다시 시도해 주세요');
     }
@@ -1469,6 +1505,25 @@ export default function MapScreen({
               </View>
             </View>
           )}
+          {/* v2.53 — 공유 링크가 잘렸거나 손상됐을 때의 안내 (조용히 일부만 보여 주지 않습니다) */}
+          {!!sharedNotice && (
+            <View style={styles.sharedNoticeBanner} testID="shared-truncated-banner">
+              <Ionicons name="alert-circle" size={15} color={colors.white} />
+              <Text style={styles.sharedNoticeText} numberOfLines={2}>
+                {sharedNotice}
+              </Text>
+              <Pressable
+                style={styles.sharedClose}
+                onPress={onDismissShared}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="공유 링크 안내 닫기"
+                testID="shared-truncated-close"
+              >
+                <Ionicons name="close" size={14} color="#FFE7C2" />
+              </Pressable>
+            </View>
+          )}
           {previewPins.length > 0 && (
             <View style={styles.sharedBanner}>
               <View style={styles.sharedIcon}>
@@ -1545,13 +1600,13 @@ export default function MapScreen({
             bottomLift={bottomLift}
             visitedOnly={visitedOnly}
             visitedCount={visitCounts[VISIT_DONE]}
-            totalCount={pins.length}
+            totalCount={sourcePins.length}
             summary={
               openOnly
-                ? '영업 중 ' + visiblePins.length + ' / ' + pins.length
+                ? '영업 중 ' + visiblePins.length + ' / ' + sourcePins.length
                 : toolsSummary({
                     filteredCount: filtered.length,
-                    totalCount: pins.length,
+                    totalCount: sourcePins.length,
                     visitFilter,
                   })
             }
@@ -1714,7 +1769,7 @@ export default function MapScreen({
         )}
 
         {/* v2.17.1 — 가본 곳만 보기 ON인데 체크한 곳이 없을 때: 빈 지도 대신 이유와 빠져나갈 길 */}
-        {view === 'map' && !selectedPin && visitedOnly && filtered.length === 0 && pins.length > 0 && (
+        {view === 'map' && !selectedPin && visitedOnly && filtered.length === 0 && sourcePins.length > 0 && (
           <View style={styles.visitedEmptyCard} testID="visited-only-empty">
             <View style={styles.visitedEmptyHead}>
               <Ionicons name="checkmark-circle-outline" size={16} color={colors.visit} />
@@ -1952,6 +2007,25 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(20,31,53,0.95)',
     borderWidth: 1,
     borderColor: colors.navyLine,
+  },
+  sharedNoticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(180,83,9,0.96)',
+  },
+  sharedNoticeText: {
+    flex: 1,
+    minWidth: 0,
+    color: colors.white,
+    fontSize: 11.5,
+    fontWeight: '700',
+    lineHeight: 16,
   },
   sharedIcon: {
     width: 26,

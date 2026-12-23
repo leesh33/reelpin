@@ -80,7 +80,7 @@ import {
   setCategoryColor,
   suggestCategoryColor,
 } from './src/utils/categories';
-import { clearShareFromLocation, readShareFromLocation, buildShareUrl, canNativeShare, nativeShare, shareMessage } from './src/utils/shareMap';
+import { clearShareFromLocation, readShareFromLocationDetailed, buildShareUrl, canNativeShare, nativeShare, shareMessage } from './src/utils/shareMap';
 // v2.51.0 — 📲 공유 시트(인스타·유튜브·지도) → 저장 화면 바로 추출
 import {
   asksForPasteTab,
@@ -244,6 +244,8 @@ function AppShell() {
   const routeSeedId = useRef(0);
   // v2.0 — `?share=…` 링크로 들어온 '공유받은 맛집 지도' (아직 내 지도에 넣기 전 미리보기)
   const [sharedPins, setSharedPins] = useState([]);
+  // v2.53 — 공유 링크가 잘렸거나 손상됐을 때 지도 위에 띄우는 안내 (빈 문자열이면 없음)
+  const [shareNotice, setShareNotice] = useState('');
   // v2.31 — 운영자 배너·기획전, 그리고 `?col=` 로 들어온 '공유받은 컬렉션' 미리보기
   const [banners, setBanners] = useState([]);
   const [curated, setCurated] = useState([]);
@@ -432,10 +434,18 @@ function AppShell() {
   }, [pins, customCategories, ready]);
 
   // v2.0 — 주소창에 `?share=…` 가 있으면 공유받은 지도를 미리보기로 띄웁니다. (웹 전용, SSR 안전)
+  // v2.53 — 잘린 링크(iOS 사파리 주소창 4,096자 컷 · 메신저 잘림)를 조용히 앞부분만 열지 않고
+  //          "잘렸다"고 알려 줍니다.
   useEffect(() => {
     if (!ready) return;
-    const shared = readShareFromLocation();
-    if (shared && shared.pins.length) setSharedPins(shared.pins);
+    const shared = readShareFromLocationDetailed();
+    if (shared.status === 'none') return;
+    if (shared.pins.length) setSharedPins(shared.pins);
+    if (shared.status === 'partial') {
+      setShareNotice('공유 링크가 중간에 잘렸어요 · ' + shared.count + '곳만 열렸어요. 링크 전체를 다시 받아 주세요.');
+    } else if (shared.status === 'invalid') {
+      setShareNotice('공유 링크가 잘렸거나 손상됐어요 · 링크 전체를 다시 받아 주세요.');
+    }
   }, [ready]);
 
   /** v2.31 — 운영자 배너·기획전 불러오기 (설정 전·오프라인이면 조용히 빈 목록) */
@@ -1269,6 +1279,7 @@ function AppShell() {
     const { fresh, duplicates } = planPinAddition(pins, incoming);
     if (fresh.length) setPins((prev) => fresh.concat(prev));
     setSharedPins([]);
+    setShareNotice('');
     setTab('map');
     clearShareFromLocation();
     const parts = [];
@@ -1280,6 +1291,7 @@ function AppShell() {
 
   const handleDismissShared = useCallback(() => {
     setSharedPins([]);
+    setShareNotice('');
     clearShareFromLocation();
   }, []);
 
@@ -2107,6 +2119,7 @@ function AppShell() {
               onSavePinHours={handleSavePinHours}
               onToast={showToast}
               sharedPins={sharedPins}
+              sharedNotice={shareNotice}
               onAddSharedPins={handleAddSharedPins}
               onDismissShared={handleDismissShared}
               collectionFilter={collectionFilter}

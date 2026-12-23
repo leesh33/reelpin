@@ -51,6 +51,7 @@
     "test:logbook": "node test/run-tests.mjs logbook",
     "test:boards": "node test/run-tests.mjs boards",
     "test:candtap": "node test/run-tests.mjs candtap",
+    "test:sharefix": "node test/run-tests.mjs sharefix",
     "postinstall": "node scripts/patch-expo-modules-core.js && node scripts/patch-xcode-share-extension.js"
   },
   "dependencies": {

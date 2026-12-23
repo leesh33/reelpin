@@ -311,10 +311,11 @@ const wiring = [
   ['지도 화면: 목록 모드에서 목록이 지도를 덮음', screenSource.indexOf("view === 'list' && (") > 0],
   [
     // v2.17 — 개수 알약은 지도 왼쪽 하단 도구 메뉴(MapToolsMenu)로 옮겼습니다.
-    '지도 화면: 실시간 개수 반영(요약 알약 = filtered / pins)',
+    // v2.53 — 공유받은 지도 미리보기 핀까지 세도록 totalCount 는 sourcePins 길이입니다.
+    '지도 화면: 실시간 개수 반영(요약 알약 = filtered / sourcePins)',
     toolsSource.indexOf("' / ' + totalCount + ' 핀 표시 중'") > 0 &&
       screenSource.indexOf('filteredCount: filtered.length') > 0 &&
-      screenSource.indexOf('totalCount: pins.length') > 0,
+      screenSource.indexOf('totalCount: sourcePins.length') > 0,
   ],
   ['목록: 분류 색 점 + 분류 배지 + 이름 + 지역/주소 + 거리', listSource.indexOf('pin-dot-') > 0 && listSource.indexOf('pinDistanceMeters') > 0 && listSource.indexOf('formatDistance') > 0 && listSource.indexOf('categoryTint') > 0],
   ['목록: 탭하면 그 핀 상세 시트', listSource.indexOf('onSelectPin(pin.id)') > 0],

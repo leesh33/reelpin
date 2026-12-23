@@ -222,6 +222,28 @@ export function decodePinTuple(tuple, index) {
   };
 }
 
+/**
+ * v2.53 — 링크 끝에 붙이는 4글자 검사값 (FNV-1a 24비트).
+ *   링크가 중간에 잘리면 계산이 어긋나므로 "잘렸다"를 확실히 알 수 있습니다.
+ */
+function shareChecksum(text) {
+  let h = 2166136261;
+  const s = String(text || '');
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i) & 0xff;
+    h = Math.imul(h, 16777619);
+    h ^= (s.charCodeAt(i) >> 8) & 0xff;
+    h = Math.imul(h, 16777619);
+  }
+  let v = h >>> 0;
+  let out = '';
+  for (let i = 0; i < 4; i += 1) {
+    out = B64.charAt(v & 0x3f) + out;
+    v = v >>> 6;
+  }
+  return out;
+}
+
 /** 핀 목록 → 공유 코드 (`r2-…`) */
 export function encodeSharePins(pins) {
   const list = realPins(pins).slice(0, SHARE_MAX_PINS);
@@ -229,7 +251,80 @@ export function encodeSharePins(pins) {
     .map(encodePinTuple)
     .filter(Boolean)
     .join('~');
-  return SHARE_CODE_PREFIX + base64UrlEncode(utf8Encode(SHARE_VERSION + '|' + body));
+  const payload = SHARE_VERSION + '|' + body;
+  // v2.53 — 본문이 있으면 `~#검사값` 을 붙입니다. 구 버전 앱은 `#…` 조각을
+  //   좌표 없는 튜플로 보고 건너뛰므로 그대로 읽힙니다(양방향 호환).
+  const sealed = body ? payload + '~#' + shareChecksum(payload) : payload;
+  return SHARE_CODE_PREFIX + base64UrlEncode(utf8Encode(sealed));
+}
+
+/**
+ * v2.53 — 공유 코드를 **상태와 함께** 읽습니다.
+ *   · iOS 사파리 주소창은 4,096자에서 URL 을 자릅니다. 예전에는 잘린 링크도 앞부분의
+ *     핀만 조용히 열어(예: 66곳 중 18곳) 다 받은 줄 알게 했습니다.
+ *   · status
+ *       'none'    … 주소에 share 파라미터가 없음
+ *       'ok'      … 끝까지 온전히 읽힘
+ *       'partial' … 중간에 잘렸거나 일부 항목이 깨져 앞의 N곳만 읽힘
+ *       'invalid' … share 파라미터는 있는데 하나도 읽지 못함
+ * @returns {{status:'none'|'ok'|'partial'|'invalid', pins:Array<object>, count:number, version:number}}
+ */
+export function decodeSharePinsDetailed(code) {
+  const none = { status: 'none', pins: [], count: 0, version: 0 };
+  const raw = String(code || '').trim();
+  if (!raw) return none;
+  if (raw.indexOf(SHARE_CODE_PREFIX) !== 0) return { status: 'invalid', pins: [], count: 0, version: 0 };
+  const body64 = raw.slice(SHARE_CODE_PREFIX.length);
+  // Base64URL 한 글자는 6비트 — 길이 % 4 === 1 은 나올 수 없는 값(잘림)입니다.
+  if (body64.length % 4 === 1) return { status: 'invalid', pins: [], count: 0, version: 0 };
+  const bytes = base64UrlDecode(body64);
+  if (!bytes || !bytes.length) return { status: 'invalid', pins: [], count: 0, version: 0 };
+  let text = '';
+  try {
+    text = utf8Decode(bytes);
+  } catch (e) {
+    return { status: 'invalid', pins: [], count: 0, version: 0 };
+  }
+  // UTF-8 왕복 검사 — 중간에 잘린 다국어 문자는 깨진 글자로 바뀝니다.
+  const back = utf8Encode(text);
+  let intact = back.length === bytes.length;
+  if (intact) {
+    for (let i = 0; i < bytes.length; i += 1) {
+      if (back[i] !== bytes[i]) {
+        intact = false;
+        break;
+      }
+    }
+  }
+  const sep = text.indexOf('|');
+  if (sep < 0) return { status: 'invalid', pins: [], count: 0, version: 0 };
+  const version = Number(text.slice(0, sep));
+  if (version !== SHARE_VERSION) return { status: 'invalid', pins: [], count: 0, version: 0 };
+  let rest = text.slice(sep + 1);
+  let broken = !intact;
+  // v2.53 — 새 링크 끝의 검사값(`~#xxxx`, `|` 없는 마지막 조각)을 떼어 내고 대조합니다.
+  const lastTilde = rest.lastIndexOf('~');
+  const lastSeg = lastTilde >= 0 ? rest.slice(lastTilde + 1) : '';
+  if (lastSeg.charAt(0) === '#' && lastSeg.indexOf('|') < 0) {
+    const bodyText = lastTilde >= 0 ? rest.slice(0, lastTilde) : '';
+    if (shareChecksum(String(version) + '|' + bodyText) !== lastSeg.slice(1)) broken = true;
+    rest = bodyText;
+  } else {
+    // 검사값이 없는 옛 링크 — Base64URL 끝의 빈 비트가 남아 있으면 잘린 것입니다.
+    const mod = body64.length % 4;
+    const last = B64.indexOf(body64.charAt(body64.length - 1));
+    if ((mod === 2 && (last & 15) !== 0) || (mod === 3 && (last & 3) !== 0)) broken = true;
+  }
+  const tuples = rest.split('~');
+  const pins = [];
+  tuples.forEach((tuple) => {
+    if (!tuple) return;
+    const pin = decodePinTuple(tuple, pins.length);
+    if (pin) pins.push(pin);
+    else broken = true;
+  });
+  if (!pins.length) return { status: 'invalid', pins: [], count: 0, version: 0 };
+  return { status: broken ? 'partial' : 'ok', pins, count: pins.length, version };
 }
 
 /**
@@ -238,30 +333,9 @@ export function encodeSharePins(pins) {
  * @returns {{pins:Array<object>, count:number, version:number}|null}
  */
 export function decodeSharePins(code) {
-  const raw = String(code || '').trim();
-  if (!raw) return null;
-  if (raw.indexOf(SHARE_CODE_PREFIX) !== 0) return null;
-  const bytes = base64UrlDecode(raw.slice(SHARE_CODE_PREFIX.length));
-  if (!bytes || !bytes.length) return null;
-  let text = '';
-  try {
-    text = utf8Decode(bytes);
-  } catch (e) {
-    return null;
-  }
-  const sep = text.indexOf('|');
-  if (sep < 0) return null;
-  const version = Number(text.slice(0, sep));
-  if (version !== SHARE_VERSION) return null;
-  const body = text.slice(sep + 1);
-  const pins = [];
-  body.split('~').forEach((tuple) => {
-    if (!tuple) return;
-    const pin = decodePinTuple(tuple, pins.length);
-    if (pin) pins.push(pin);
-  });
-  if (!pins.length) return null;
-  return { pins, count: pins.length, version };
+  const detail = decodeSharePinsDetailed(code);
+  if (detail.status === 'none' || detail.status === 'invalid') return null;
+  return { pins: detail.pins, count: detail.count, version: detail.version };
 }
 
 // ── 링크 만들기 · 읽기 ──────────────────────────────────────
@@ -286,6 +360,19 @@ export function buildShareUrl(pins, options = {}) {
   const origin = String(options.origin || currentOrigin()).replace(/\/+$/, '');
   const code = encodeSharePins(pins);
   return origin + '/?' + SHARE_PARAM + '=' + code;
+}
+
+/**
+ * v2.53 — 이 길이를 넘으면 iOS 사파리 주소창(4,096자) · 일부 메신저에서 잘릴 수 있습니다.
+ * (2026-12-23 제보: 66곳 지도 링크가 14,508자 → 잘린 링크가 조용히 18곳만 열리던 문제)
+ */
+export const SHARE_URL_SAFE_LEN = 4096;
+
+/** 공유 링크가 너무 길 때 같이 알려 줄 한 줄 (짧으면 빈 문자열) */
+export function shareUrlLengthWarning(url) {
+  const len = String(url || '').length;
+  if (len <= SHARE_URL_SAFE_LEN) return '';
+  return '링크가 ' + len + '자로 길어요 · 일부 앱에서 잘릴 수 있어요';
 }
 
 /**
@@ -319,17 +406,24 @@ export function shareMessage(pins, options = {}) {
  * @returns {{pins:Array<object>, count:number}|null}
  */
 export function parseShareFromUrl(searchOrUrl) {
+  const detail = parseShareFromUrlDetailed(searchOrUrl);
+  if (detail.status === 'none' || detail.status === 'invalid') return null;
+  return { pins: detail.pins, count: detail.count, version: detail.version };
+}
+
+/** v2.53 — `?share=` 를 상태(none/ok/partial/invalid)와 함께 읽습니다 */
+export function parseShareFromUrlDetailed(searchOrUrl) {
   const text = String(searchOrUrl || '');
-  if (!text) return null;
+  if (!text) return { status: 'none', pins: [], count: 0, version: 0 };
   const m = text.match(new RegExp('[?&#]' + SHARE_PARAM + '=([A-Za-z0-9_\\-%.]+)'));
-  if (!m) return null;
+  if (!m) return { status: 'none', pins: [], count: 0, version: 0 };
   let code = m[1];
   try {
     code = decodeURIComponent(code);
   } catch (e) {
     /* 이미 풀린 값 */
   }
-  return decodeSharePins(code);
+  return decodeSharePinsDetailed(code);
 }
 
 /** 브라우저 주소창에서 공유 지도 읽기 (SSR·네이티브에서는 null) */
@@ -339,6 +433,16 @@ export function readShareFromLocation() {
     return parseShareFromUrl(String(window.location.search || '') + String(window.location.hash || ''));
   } catch (e) {
     return null;
+  }
+}
+
+/** v2.53 — 브라우저 주소창의 `?share=` 를 상태와 함께 읽기 (SSR·네이티브에서는 status 'none') */
+export function readShareFromLocationDetailed() {
+  try {
+    if (typeof window === 'undefined' || !window.location) return { status: 'none', pins: [], count: 0, version: 0 };
+    return parseShareFromUrlDetailed(String(window.location.search || '') + String(window.location.hash || ''));
+  } catch (e) {
+    return { status: 'none', pins: [], count: 0, version: 0 };
   }
 }
 

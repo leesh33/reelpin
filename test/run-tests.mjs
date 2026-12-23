@@ -493,6 +493,18 @@ if (!only || only === 'candtap') {
   });
 }
 
+if (!only || only === 'sharefix') {
+  // v2.53 — 릴스핀 공유하기 제보(66곳 14,508자 링크): 잘린 링크 감지·안내 · 공유받은 지도
+  //         미리보기의 칩 카운트·목록·요약·지도 맞춤 · 긴 링크 경고
+  failed += await runSuite({
+    name: 'v2.53 공유 링크 잘림·미리보기 수정 테스트',
+    entry: 'share-fix-test.mjs',
+    out: 'share-fix-test.bundle.mjs',
+    format: 'esm',
+    alias: aliasFor('react-native.js'),
+  });
+}
+
 if (!only || only === 'build22') {
   // v2.43 · 빌드 22 — 🗺️ 지도 핀 이름표 세로 잘림(고정 폭 마커 + 가운데 anchor) ·
   //                  백그라운드 복귀 까만 화면(onContentProcessDidTerminate → retry)
