@@ -335,6 +335,9 @@ const contentCases = [
   // v2.17.1 — `주변 500m` 는 오른쪽 스택에서 왼쪽 하단 도구 메뉴 안으로 들어갔습니다(접힌 상태에는 안 보임).
   ['MapScreen: 목록 보기 · 내 위치 버튼(주변 500m 는 왼쪽 메뉴 안)', <MapScreen pins={FIXTURE_PINS} selectedPinId={null} onSelectPin={noop} radiusMeters={300} onGoPaste={noop} onDeletePin={noop} onToast={noop} />, ['목록 보기', '내 위치 찾기', '핀 표시 중']],
   ['PinDetailSheet: 내 위치에서의 실제 거리', <PinDetailSheet pin={FIXTURE_PINS[0]} radiusMeters={300} distanceMeters={321.4} onClose={noop} onDelete={noop} onToast={noop} />, ['내 위치에서 321m']],
+  // v2.55 — 와플 리뷰: 반경 값만 화살표와 붙어 거리로 읽히던 칩 → '알림 반경 300m' + 벨 아이콘
+  ['PinDetailSheet(v2.55): 알림 반경 칩 — 이름 + 벨 아이콘', <PinDetailSheet pin={FIXTURE_PINS[0]} radiusMeters={300} onClose={noop} onDelete={noop} onToast={noop} />, ['알림 반경 300m', 'notifications-outline', 'pin-alert-radius-chip']],
+  ['PinDetailSheet(v2.55): 알림 반경 1km · 실제 거리 공존', <PinDetailSheet pin={FIXTURE_PINS[0]} radiusMeters={1000} distanceMeters={321.4} onClose={noop} onDelete={noop} onToast={noop} />, ['알림 반경 1km', '내 위치에서 321m']],
   ['GeofenceToast: 한 줄 문구 + 보기 버튼', <GeofenceToast message={nearbyToastMessage(2)} onPress={noop} />, ['반경 500m 안에 2곳 있어요', '보기']],
   ['GeofenceToast: 지도 버튼 이름(읽어 주는 문구)', <GeofenceToast message={nearbyToastMessage(4)} onPress={noop} />, ['반경 500m 알림 보기', 'geofence-toast']],
   // v1.7 — [매장 정보 보기] 가 앱 안 모달(네이버 플레이스 iframe)을 여는지
@@ -730,6 +733,8 @@ const v23Checks = [
   ['폴백 지도(Leaflet)도 같은 라벨 divIcon 사용',
     mapSource.indexOf('L.divIcon(') > 0 && mapSource.indexOf('iconAnchor: [anchor.x, anchor.y]') > 0 &&
       mapSource.indexOf('pinIconHtml(pin, isOn, categories)') > 0],
+  ['네이티브 도식 지도(MapCanvas) 선택 말풍선 반경은 `알림 반경` 이름으로',
+    mapCanvasSource.indexOf("'알림 반경 ' + radiusLabel(radius)") > 0],
   ['네이티브 도식 지도(MapCanvas)도 핀 아래 이름 라벨',
     mapCanvasSource.indexOf('pinLabelWrap') > 0 && mapCanvasSource.indexOf('pinLabelText') > 0 &&
       /\+ pin\.name\}/.test(mapCanvasSource)],

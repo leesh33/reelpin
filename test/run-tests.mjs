@@ -28,6 +28,7 @@
  *   npm run test:boards    … 🤝 공동 컬렉션(보드) · 🗳️ 맛집 투표(코드·순위·서버 병합·SQL) 테스트만 (v2.50)
  *   npm run test:sharefix  … v2.53 공유 링크 잘림 감지·안내 · 공유받은 지도 미리보기 수정 테스트만
  *   npm run test:shortshare … 🔗 짧은 공유 링크(?s=<id>, 42자) : 생성·읽기·실패 시 r2- 폴백·SQL·배선 테스트만 (v2.54)
+ *   npm run test:radius   … 📍 v2.55 상세 카드 알림 반경 칩 `알림 반경 300m` + 벨 아이콘(와플 리뷰) 테스트만
  */
 import { build } from 'esbuild';
 import { spawnSync } from 'node:child_process';
@@ -516,6 +517,18 @@ if (!only || only === 'shortshare') {
     out: 'short-share-test.bundle.mjs',
     format: 'esm',
     alias: aliasFor('react-native.js'),
+  });
+}
+
+if (!only || only === 'radius') {
+  // v2.55 — 와플 리뷰 반영: 상세 카드 알림 반경 칩 `알림 반경 300m` + 벨 아이콘(거리 오해 제거)
+  //         · 도식 지도 말풍선도 이름 붙인 표기 · 실제 거리 표기는 그대로
+  failed += await runSuite({
+    name: 'v2.55 알림 반경 표기 테스트',
+    entry: 'radius-label-test.mjs',
+    out: 'radius-label-test.bundle.mjs',
+    format: 'esm',
+    alias: aliasFor('./test/stubs/react-native.js'),
   });
 }
 

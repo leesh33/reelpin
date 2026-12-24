@@ -7,7 +7,7 @@ import { colors, radius, sheetShadow, typography } from '../theme';
 // v2.42 — 앱이 화면 끝(홈 인디케이터)까지 그리므로 시트 본문 끝 여백을 이만큼 더합니다.
 import { useBottomLift } from '../utils/safeArea';
 import { openMap, openPhone, openSource, telUrlOf } from '../utils/links';
-import { formatDistance } from '../services/location';
+import { formatDistance, radiusLabel } from '../services/location';
 import InAppPlaceModal from './InAppPlaceModal';
 import ProviderBadges from './ProviderBadge';
 import CategoryPicker from './CategoryPicker';
@@ -197,7 +197,6 @@ export default function PinDetailSheet({
   }, [pin && pin.id, pin && pin.memo]);
 
   if (!pin) return null;
-  const radiusLabel = radiusMeters >= 1000 ? '1km' : radiusMeters + 'm';
   const hasDistance = distanceMeters !== null && distanceMeters !== undefined && Number.isFinite(distanceMeters) && distanceMeters >= 0;
   const distanceLabel = hasDistance ? formatDistance(distanceMeters) : '';
   const platform = PLATFORM_LABEL[pin.platform] || PLATFORM_LABEL.unknown;
@@ -417,12 +416,15 @@ export default function PinDetailSheet({
               <Text style={styles.chipGrayText}>{pin.area}</Text>
             </View>
           )}
-          <View style={styles.chipGray}>
-            <Ionicons name="navigate" size={11} color={colors.textSub} />
-            <Text style={styles.chipGrayText}>{radiusLabel}</Text>
+          {/* v2.55 — 와플 리뷰 반영: 숫자(`300m`)만 화살표 아이콘과 붙어 있어 '가게까지 거리'처럼 읽혔습니다.
+              값은 알림 반경 설정 그대로 두고, 이름을 붙여 `알림 반경 300m` 로 보여 주며
+              거리처럼 보이는 navigate 화살표 대신 알림(벨) 아이콘을 씁니다. */}
+          <View style={styles.chipGray} testID="pin-alert-radius-chip">
+            <Ionicons name="notifications-outline" size={11} color={colors.textSub} />
+            <Text style={styles.chipGrayText}>{'알림 반경 ' + radiusLabel(radiusMeters)}</Text>
           </View>
           {hasDistance && !!distanceLabel && (
-            <View style={styles.chipLive}>
+            <View style={styles.chipLive} testID="pin-live-distance-chip">
               <Ionicons name="locate" size={11} color={colors.brandDark} />
               <Text style={styles.chipLiveText}>{'내 위치에서 ' + distanceLabel}</Text>
             </View>

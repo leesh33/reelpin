@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from './AppText';
 import { colors } from '../theme';
+import { radiusLabel } from '../services/location';
 import { getCategoryColor, hexToRgba } from '../utils/categories';
 
 // 지도 투영 범위 (서울 서부 ~ 인천 검단)
@@ -22,6 +23,9 @@ function project(lat, lng, size) {
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
+
+// v2.55 — 선택 핀 말풍선 폭. 반경 칩이 `알림 반경 300m` 로 길어져 넓혔습니다.
+const BUBBLE_WIDTH = 232;
 
 // 배경 라벨 (동네 이름)
 const DISTRICTS = [
@@ -101,9 +105,9 @@ export default function MapCanvas({ pins, selectedId, onSelect, radius, categori
 
   // 이름표가 화면 밖으로 나가지 않게 좌우를 잠그고, 꼬리는 핀 위치를 따라가게 합니다.
   const bubbleLeft = selected
-    ? clamp(selected.x - 92, 8, Math.max(8, size.width - 192))
+    ? clamp(selected.x - BUBBLE_WIDTH / 2, 8, Math.max(8, size.width - BUBBLE_WIDTH - 8))
     : 0;
-  const bubbleTailLeft = selected ? clamp(selected.x - bubbleLeft - 7, 8, 169) : 0;
+  const bubbleTailLeft = selected ? clamp(selected.x - bubbleLeft - 7, 8, BUBBLE_WIDTH - 15) : 0;
 
   return (
     <View style={styles.root} onLayout={onLayout} {...panResponder.panHandlers}>
@@ -247,8 +251,9 @@ export default function MapCanvas({ pins, selectedId, onSelect, radius, categori
               <Text style={styles.bubbleName} numberOfLines={1}>
                 {selected.pin.name}
               </Text>
+              {/* v2.55 — 와플 리뷰 반영: 숫자만 있으면 거리로 읽혀 `알림 반경 300m` 로 이름을 붙입니다. */}
               <View style={styles.bubbleChip}>
-                <Text style={styles.bubbleChipText}>{radius >= 1000 ? '1km' : radius + 'm'}</Text>
+                <Text style={styles.bubbleChipText}>{'알림 반경 ' + radiusLabel(radius)}</Text>
               </View>
             </View>
             <View style={[styles.bubbleTail, { left: bubbleTailLeft }]} />
@@ -401,7 +406,7 @@ const styles = StyleSheet.create({
   },
   bubble: {
     position: 'absolute',
-    width: 184,
+    width: BUBBLE_WIDTH,
     alignItems: 'center',
   },
   bubbleInner: {
